@@ -122,7 +122,7 @@ title = "Doop"
 icon = "images/doop.svg"
 dashboard = "primary"
 container = "doop:4400"
-placement = [{ host = "southcom", port = 18089 }]
+placement = [{ host = "southcom", port = 18083 }]
 checks = ["deploy", "failover"]
 
 [services.beszel]

@@ -83,7 +83,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "DRAW_UPSTREAM": f"{southcom}:18081", "GYM_UPSTREAM": f"{southcom}:18082",
                 "BESZEL_UPSTREAM": f"{southcom}:18090",
                 "KEEP_UPSTREAM": f"{southcom}:18087",
-                "DOOP_UPSTREAM": f"{southcom}:18089",
+                "DOOP_UPSTREAM": f"{southcom}:18083",
                 "VAULT_UPSTREAM": f"{southcom}:18088",
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",

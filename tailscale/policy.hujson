@@ -10,7 +10,7 @@
 //   53 tcp/udp   Pi-hole DNS (northcom, eastcom)
 //   80, 443      Caddy (northcom primary, southcom standby); 443/udp is HTTP/3
 //   22           sshd
-//   18081-18084  southcom apps, read directly by the other Caddy
+//   18081-18084  southcom apps (incl. Doop on 18083), read directly by the other Caddy
 //   18087        southcom Karakeep, read directly by the other Caddy
 //   18088        southcom Vaultwarden, read directly by the other Caddy
 //   18085        eastcom Pi-hole admin API (Caddy, Nebula Sync)
