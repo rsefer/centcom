@@ -25,7 +25,8 @@ class ComposeConfigTests(unittest.TestCase):
                    TAILSCALE_IP_SOUTHCOM="100.97.91.90",
                    TAILSCALE_IP_EASTCOM="100.127.122.57",
                    PIHOLE_NORTHCOM_PASSWORD="primary-test",
-                   PIHOLE_EASTCOM_PASSWORD="replica-test", VPN_DOMAIN="example.com")
+                   PIHOLE_EASTCOM_PASSWORD="replica-test", VPN_DOMAIN="example.com",
+                   DOOP_POSTGRES_PASSWORD="test-pg-password")
         result = subprocess.run(
             ["docker", "compose", "--env-file", ".env.sample",
              "-f", "compose.single.yml" if host == "single" else f"docker-compose.{host}.yml",
@@ -82,6 +83,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "DRAW_UPSTREAM": f"{southcom}:18081", "GYM_UPSTREAM": f"{southcom}:18082",
                 "BESZEL_UPSTREAM": f"{southcom}:18090",
                 "KEEP_UPSTREAM": f"{southcom}:18087",
+                "DOOP_UPSTREAM": f"{southcom}:18089",
                 "VAULT_UPSTREAM": f"{southcom}:18088",
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",
@@ -92,6 +94,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "DRAW_UPSTREAM": "excalidraw:80", "GYM_UPSTREAM": "opengym-app:80",
                 "BESZEL_UPSTREAM": "beszel:8090",
                 "KEEP_UPSTREAM": "karakeep:3000",
+                "DOOP_UPSTREAM": "doop:4400",
                 "VAULT_UPSTREAM": "vaultwarden:80",
                 "STATUS_NORTHCOM_UPSTREAM": f"{northcom}:18086",
                 "STATUS_SOUTHCOM_UPSTREAM": "status-agent:8080",
@@ -181,8 +184,18 @@ class ComposeConfigTests(unittest.TestCase):
             {(p["host_ip"], p["published"], p["target"]) for p in vaultwarden["ports"]},
             {("100.97.91.90", "18088", 80)},
         )
+        doop = services["doop"]
+        self.assertEqual(doop["environment"]["BETTER_AUTH_URL"], "https://doop.example.com")
+        self.assertEqual(doop["environment"]["DATABASE_URL"],
+                         "postgres://doop:test-pg-password@doop-db:5432/doop")
+        self.assertEqual(doop["build"]["context"],
+                         "https://github.com/doop-design/doop.git#v0.16.0")
+        self.assertEqual(doop["depends_on"]["doop-db"]["condition"], "service_healthy")
+        self.assertEqual({v["source"] for v in doop["volumes"]}, {"doop_data"})
+        self.assertEqual({v["source"] for v in services["doop-db"]["volumes"]}, {"doop_pg"})
+        self.assertNotIn("ports", services["doop-db"])
         for service in (
-            "beszel", "excalidraw", "karakeep", "opengym-app", "rss", "vaultwarden"
+            "beszel", "doop", "excalidraw", "karakeep", "opengym-app", "rss", "vaultwarden"
         ):
             self.assertIn("100.97.91.90", {p["host_ip"] for p in services[service]["ports"]})
 

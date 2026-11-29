@@ -72,6 +72,16 @@ services:
       file: services/karakeep/compose.yaml
       service: karakeep-meili
 
+  doop:
+    extends:
+      file: services/caddy/generated/southcom.compose.yaml
+      service: doop
+
+  doop-db:
+    extends:
+      file: services/doop/compose.yaml
+      service: doop-db
+
   vaultwarden:
     extends:
       file: services/caddy/generated/southcom.compose.yaml
@@ -94,6 +104,8 @@ volumes:
   opengym_data:
   karakeep_data:
   karakeep_meili:
+  doop_data:
+  doop_pg:
   vaultwarden_data:
   status_data:
 

@@ -28,7 +28,7 @@ keep the project name `centcom` so named volumes are shared with the full stack.
 | [Networking, DNS and TLS](docs/networking.md) | Pi-hole sync, Tailscale policy, DNS failover, DNS records, certificates |
 | [Resilience and recovery](docs/resilience.md) | Host hardening, self-healing, email alerts, power outages, proxy failover, outage drills |
 | [Backups](docs/backups.md) | What is backed up, S3 setup, restoring |
-| [Applications](docs/applications.md) | Vaultwarden, Beszel, Excalidraw, openGym |
+| [Applications](docs/applications.md) | Vaultwarden, Doop, Beszel, Excalidraw, openGym |
 
 ## Development checks
 

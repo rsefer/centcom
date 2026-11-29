@@ -117,6 +117,14 @@ container = "karakeep:3000"
 placement = [{ host = "southcom", port = 18087 }]
 checks = ["deploy", "failover"]
 
+[services.doop]
+title = "Doop"
+icon = "images/doop.svg"
+dashboard = "primary"
+container = "doop:4400"
+placement = [{ host = "southcom", port = 18089 }]
+checks = ["deploy", "failover"]
+
 [services.beszel]
 title = "Beszel"
 icon = "images/beszel.svg"

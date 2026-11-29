@@ -154,6 +154,18 @@ archive_mount karakeep_data centcom_karakeep_data \
 restart_services
 fi
 
+# Doop: Postgres holds every canvas, account and stored credential, and doop_data
+# holds uploaded assets. Both are stopped briefly so the Postgres files are
+# archived as a clean, consistent copy (restorable on the same Postgres major
+# version, 16).
+if has_service doop-db; then
+stop_service doop
+stop_service doop-db
+archive_mount doop_pg centcom_doop_pg
+archive_mount doop_data centcom_doop_data
+restart_services
+fi
+
 # Vaultwarden: stop briefly so its SQLite database, encryption keys, and
 # attachments are captured as one consistent backup.
 if has_service vaultwarden; then

@@ -1,0 +1,58 @@
+# Doop (https://github.com/doop-design/doop): multiplayer design canvas with a
+# built-in MCP server. Upstream publishes no container image, so the app is
+# built on the host from a pinned release tag (bump DOOP_REF below to update).
+# Two containers: the app (uploaded assets in doop_data) and Postgres
+# (doop_pg). Both volumes are backed up; see docs/applications.md. The secrets
+# come from .env (see .env.sample); with them unset Doop and Postgres refuse to
+# start, without affecting the rest of the stack.
+services:
+  doop:
+    extends:
+      file: ../common/compose.yaml
+      service: networked-service
+    build:
+      context: https://github.com/doop-design/doop.git#${DOOP_REF:-v0.16.0}
+    image: centcom-doop:${DOOP_REF:-v0.16.0}
+    container_name: doop
+    environment:
+      DATABASE_URL: postgres://doop:${DOOP_POSTGRES_PASSWORD}@doop-db:5432/doop
+      BETTER_AUTH_SECRET: ${DOOP_AUTH_SECRET}
+      BETTER_AUTH_URL: https://doop.${VPN_DOMAIN}
+      TRUSTED_ORIGINS: https://doop.${VPN_DOMAIN}
+      SECRETS_ENCRYPTION_KEYS: ${DOOP_SECRETS_ENCRYPTION_KEYS}
+      SIGNUP_EMAIL_DOMAINS: ${DOOP_SIGNUP_EMAIL_DOMAINS:-}
+    volumes:
+      - doop_data:/app/data
+    depends_on:
+      doop-db:
+        condition: service_healthy
+    mem_limit: 1g
+    # The image already defines a /healthz HEALTHCHECK (30s interval).
+
+  doop-db:
+    extends:
+      file: ../common/compose.yaml
+      service: networked-service
+    image: postgres:16-alpine
+    container_name: doop-db
+    environment:
+      POSTGRES_USER: doop
+      POSTGRES_PASSWORD: ${DOOP_POSTGRES_PASSWORD}
+      POSTGRES_DB: doop
+    volumes:
+      - doop_pg:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U doop"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  doop_data:
+  doop_pg:
+
+networks:
+  caddy_net:
+    external: true

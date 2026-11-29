@@ -16,6 +16,18 @@ restoring it with `scripts/restore.sh`. For initial account creation only, set
 `VAULTWARDEN_SIGNUPS_ALLOWED=true` in `.env`, deploy, create the account, then
 set it back to `false` and deploy again. Keep signups closed.
 
+## Doop
+
+[Doop](https://github.com/doop-design/doop) is a multiplayer design canvas where people and AI agents work together (AGPL-3.0). It runs only on southcom, at `https://doop.${VPN_DOMAIN}`, as two containers: `doop` (the app) and `doop-db` (Postgres 16).
+
+- Upstream publishes no container image, so `docker compose build` builds it from source on southcom (`services/doop/compose.yaml` uses Docker's git build context). The first build compiles the client and downloads Chromium, which the app uses for frame screenshots and PDF export, so expect several minutes and a few hundred MB of disk. Later reloads reuse the cache until the pinned tag changes.
+- The build is pinned to a release tag (`v0.16.0`). To upgrade, set `DOOP_REF=<new tag>` in `.env` (or change the default in the compose file) and run `make reload`; database migrations run when the new container starts. Take a backup first, since there is no downgrade path.
+- Set `DOOP_POSTGRES_PASSWORD`, `DOOP_AUTH_SECRET` and `DOOP_SECRETS_ENCRYPTION_KEYS` in `.env` before the first deploy (`.env.sample` has the generation commands). Without the first two Doop does not start; without the third it starts but stores credentials unencrypted. `DOOP_SECRETS_ENCRYPTION_KEYS` encrypts model keys and integration tokens that users connect; keep a copy outside the host, because losing it means users must reconnect them.
+- Changing `VPN_DOMAIN` changes the origin Doop builds sign-in and OAuth URLs from; deploy after changing it.
+- Without SMTP settings signups are open to anyone who can reach the site and auth emails (verification, password reset) are printed to `docker compose logs doop` rather than sent. The site is reachable only over Tailscale; set `DOOP_SIGNUP_EMAIL_DOMAINS` to limit signups, or create the accounts you need and turn signups off in the admin area. Email, OIDC and other sign-in options are not wired up here; add the variables to the `doop` service environment from upstream's `.env.example`.
+- Realtime collaboration uses a WebSocket at `/ws`, and agents connect to `/mcp`. Caddy proxies the whole site, so both work with no extra route. Hosted MCP clients cannot reach the tailnet; use a client on a tailnet device (see openGym's remote MCP notes).
+- Backups stop `doop` and `doop-db` briefly each night, then archive the `doop_pg` and `doop_data` volumes. Restore with `docker compose stop doop doop-db`, `./scripts/restore.sh doop_pg.tar.gz`, `./scripts/restore.sh doop_data.tar.gz`, then `docker compose up -d`.
+
 ## Host monitoring (Beszel)
 - The Beszel hub is available at `https://beszel.${VPN_DOMAIN}`; its data is stored in the `beszel_data` volume. In the split deployment, the hub and its local agent run on southcom, and northcom and eastcom run separate agents.
 - Agents use host networking and the read-only Docker socket for host and container metrics. The southcom agent connects over a shared Unix socket. The northcom and eastcom agents listen for authenticated SSH on their Tailscale IPs, port 45876, using the hub's public key; they do not use WebSocket tokens.

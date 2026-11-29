@@ -1,6 +1,7 @@
 import gzip
 import io
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tarfile
@@ -92,6 +93,21 @@ class RestoreTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("centcom_vaultwarden_data:/target", self.docker_log.read_text())
+
+    def test_doop_archives_target_their_named_volumes(self):
+        for name in ("doop_pg", "doop_data"):
+            with self.subTest(name=name):
+                self.docker_log.write_text("")
+                self.archive = self.root / f"{name}.tar.gz"
+                with tarfile.open(self.archive, "w:gz") as archive:
+                    data = b"x"
+                    info = tarfile.TarInfo("file")
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
+                shutil.rmtree(self.root / "stage", ignore_errors=True)
+                result = self.restore()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"centcom_{name}:/target", self.docker_log.read_text())
 
 
 if __name__ == "__main__":

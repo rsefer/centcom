@@ -38,7 +38,7 @@ case "$NAME" in
 esac
 
 case "$NAME" in
-	opengym_data|pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data|vaultwarden_data)
+	opengym_data|pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data|vaultwarden_data|doop_pg|doop_data)
 		TARGET="centcom_$NAME"
 		TARGET_KIND="volume"
 		;;
