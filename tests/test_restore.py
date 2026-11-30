@@ -94,6 +94,19 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("centcom_vaultwarden_data:/target", self.docker_log.read_text())
 
+    def test_karakeep_archive_targets_its_named_volume(self):
+        self.archive = self.root / "karakeep_data.tar.gz"
+        with tarfile.open(self.archive, "w:gz") as archive:
+            data = b"bookmarks"
+            info = tarfile.TarInfo("db.db")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+
+        result = self.restore()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("centcom_karakeep_data:/target", self.docker_log.read_text())
+
     def test_doop_archives_target_their_named_volumes(self):
         for name in ("doop_pg", "doop_data"):
             with self.subTest(name=name):

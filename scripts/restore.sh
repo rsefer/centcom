@@ -14,6 +14,12 @@
 #   docker compose stop opengym-api   (for opengym_data)
 #   docker compose stop pihole        (for pihole_data / pihole_dnsmasq)
 #   docker compose stop vaultwarden   (for vaultwarden_data)
+#   docker compose stop karakeep      (for karakeep_data)
+#   docker compose stop doop doop-db  (for doop_data and doop_pg)
+#
+# karakeep_data: the backup leaves out queue.db (recreated on start) and the
+# Meilisearch index (karakeep_meili is not backed up). After restoring, start
+# Karakeep and rebuild search from Admin > Background Jobs > Reindex.
 #
 # pihole_data: after restoring, start pihole and run
 #   docker compose exec pihole sh -c 'cp /etc/pihole/gravity-config.db /etc/pihole/gravity.db && chown pihole:pihole /etc/pihole/gravity.db && pihole -g'
@@ -38,7 +44,7 @@ case "$NAME" in
 esac
 
 case "$NAME" in
-	opengym_data|pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data|vaultwarden_data|doop_pg|doop_data)
+	opengym_data|pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data|vaultwarden_data|karakeep_data|doop_pg|doop_data)
 		TARGET="centcom_$NAME"
 		TARGET_KIND="volume"
 		;;
