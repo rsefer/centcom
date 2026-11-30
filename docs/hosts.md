@@ -135,8 +135,12 @@ identity, `.env`, cron and the paths the other scripts use. Nothing in the repo 
    running from the SD card.
 5. Put the disk ahead of the SD card: `sudo raspi-config`, Advanced Options, Boot Order,
    **NVMe/USB Boot** (NVMe, then USB, then the SD card as a fallback), then `sudo reboot`.
-   Afterwards `vcgencmd bootloader_config | grep BOOT_ORDER` shows `0xf146` with an
-   NVMe board attached, or `0xf14` (USB, then SD) without one.
+   Afterwards `vcgencmd bootloader_config | grep BOOT_ORDER` shows `0xf146` (NVMe, then
+   USB, then SD) on a Pi 5, even with only a USB disk; models without NVMe show `0xf14`. If `raspi-config` asks
+   to "Install latest local pieeprom-<date>.bin anyway?" because the installed
+   bootloader is older than the `rpi-eeprom` package, answer Yes: it applies the
+   package's current bootloader together with the new order at the next reboot
+   (the same update `sudo rpi-eeprom-update -a` offers). No cancels the change.
 6. Verify: `findmnt /` shows the disk's second partition (`/dev/sda2` or
    `/dev/nvme0n1p2`), and `make check-services` and `make check-hosts` pass.
 
