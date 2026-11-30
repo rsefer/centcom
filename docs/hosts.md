@@ -43,7 +43,7 @@ additional Compose selections and hostnames.
 
 `make new-host HOST=<name>` turns a freshly flashed Pi into a working host from
 your workstation. It is also how you replace a dead Pi (for example after SD card
-corruption); a replacement needs no data restore for hosts whose state is
+or disk failure); a replacement needs no data restore for hosts whose state is
 rebuilt from the repo (eastcom's Pi-hole is refilled by northcom's `pihole-sync`).
 
 Before running it:
@@ -89,6 +89,67 @@ can provide failover; clients select exit nodes separately.
 For manual control, `./scripts/setup.sh --bootstrap-only` installs only Docker and
 Tailscale on a fresh Pi, without deploying services, configuring subnet routes or
 adding the single-host cron jobs. Run it as the intended login user (not root).
+
+## Booting from an external disk
+
+A microSD card wears out under constant database writes (Vaultwarden, Karakeep,
+Doop's Postgres), so a host that runs applications is better off on an SSD. This
+covers a Pi 5; a Pi 4 works the same once its bootloader is current
+(`sudo rpi-eeprom-update -a`). Pi 3 and older need different steps and are not
+covered. Capacity is rarely the reason: the Docker volumes are small, and images
+plus build cache are the bulk of the disk.
+
+**Hardware.** Use a USB 3 SSD in a blue USB-A port, or an NVMe drive on an M.2 HAT.
+Prefer a UASP-capable drive (`lsusb -t` shows `Driver=uas`); some cheap USB-SATA
+bridges do not boot reliably. Power the Pi from the official 27 W supply; with
+another supply, add `usb_max_current_enable=1` to `/boot/firmware/config.txt`.
+
+**A new Pi.** Flash Raspberry Pi OS Lite to the disk with Raspberry Pi Imager
+(instead of an SD card), then follow [Adding or replacing a host](#adding-or-replacing-a-host)
+unchanged. The default boot order (`BOOT_ORDER=0xf461`, shown by
+`vcgencmd bootloader_config`) tries the SD slot, then NVMe, then USB, so a Pi with no
+card inserted already boots from the disk.
+
+**An existing Pi (clone it).** Cloning keeps everything: Docker volumes, the Tailscale
+identity, `.env`, cron and the paths the other scripts use. Nothing in the repo changes.
+
+1. Plug the disk in and identify it by its serial, not `/dev/sda`, which can change:
+   `ls -l /dev/disk/by-id/ | grep -v part`. **The disk is erased.** If it came from a Mac
+   it holds an APFS volume; copy off anything you need first.
+2. Take a backup (`make backup`) so a bad clone costs nothing.
+3. Pick a quiet time and avoid the backup times (3:15 and 4:30). Every application on
+   the host is down while it copies (about 20 to 40 minutes for 25 GB), so the other
+   hosts' alert watchers will probably email that the host is down once it passes
+   15 minutes. That is expected; see [Alerts](resilience.md#alerts).
+4. On the Pi, from `~/centcom`:
+   ```sh
+   make clone-disk DISK=/dev/disk/by-id/usb-Samsung_PSSD_T7_<serial>-0:0
+   ```
+   It refuses the disk the Pi is running from, a partition, a disk with mounted
+   partitions and a disk too small for what is in use, then asks you to type the disk
+   name. Add `YES=1` to skip that prompt. It stops the stack and Docker, partitions the
+   disk like the SD card (512 MiB boot, the rest ext4), copies `/` and `/boot/firmware`,
+   points the copy's `fstab` and `cmdline.txt` at the disk's new partition IDs, then
+   starts Docker and the stack again. It does this even when something fails, and
+   it checks the copy's boot configuration before declaring success. The Pi keeps
+   running from the SD card.
+5. Put the disk ahead of the SD card: `sudo raspi-config`, Advanced Options, Boot Order,
+   **NVMe/USB Boot** (NVMe, then USB, then the SD card as a fallback), then `sudo reboot`.
+   Afterwards `vcgencmd bootloader_config | grep BOOT_ORDER` shows `0xf146` with an
+   NVMe board attached, or `0xf14` (USB, then SD) without one.
+6. Verify: `findmnt /` shows the disk's second partition (`/dev/sda2` or
+   `/dev/nvme0n1p2`), and `make check-services` and `make check-hosts` pass.
+
+If the disk does not boot, the Pi falls back to the SD card, which is untouched, and
+runs as before. `journalctl -b` and the bootloader's own output on a monitor show why.
+
+**Afterwards.** The SD card is now a stale copy of the host from clone day. If it ever
+boots again (disk unplugged or failing), Vaultwarden, Doop and the rest would serve old
+data. Take it out, or erase it with Raspberry Pi Imager before reusing it. The
+disk does not replace [backups](backups.md): `~/centcom-backups` sits on the same
+disk, so keep the S3 upload configured. TRIM already runs weekly (`fstrim.timer`).
+log2ram still applies; it saves writes on any disk. To go back to the SD card,
+set the boot order back to **SD Card Boot** and reboot.
 
 ## Single-host installation
 1. Boot Raspberry PI using default Raspian image

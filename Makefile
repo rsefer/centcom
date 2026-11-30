@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate dns-records boot-recover refresh-rss freshrss-categories backup backup-vaultwarden backup-infra test dashboard-test dashboard-build
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate dns-records boot-recover refresh-rss freshrss-categories backup backup-vaultwarden backup-infra test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -16,6 +16,9 @@ provision: ## Turn this Pi into a centcom host (run on the Pi): make provision H
 
 harden: ## Enable NTP, watchdog, log2ram and the self-heal timer (run on the Pi, then reboot)
 	./scripts/harden-host.sh
+
+clone-disk: ## Clone this Pi onto an external boot disk, erasing it (run on the Pi): make clone-disk DISK=/dev/disk/by-id/usb-... [YES=1]
+	./scripts/clone-to-disk.sh "$(DISK)" $(if $(YES),--yes)
 
 setup-cron: ## Install or verify the cron jobs
 	./scripts/setup-cron.sh

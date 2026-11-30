@@ -11,7 +11,7 @@
 # and logs under-voltage/throttle flags.
 #
 # Events go to $STATE_DIR/events.log on disk (survives power loss, unlike log2ram).
-# Fast-changing counters live in /run so the SD card is not written every minute.
+# Fast-changing counters live in /run so the boot disk is not written every minute.
 
 set -u
 
