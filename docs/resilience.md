@@ -1,6 +1,40 @@
 # Resilience and recovery
 
-Host hardening, self-healing, email alerts, power-outage recovery, automatic and manual proxy failover and outage drills.
+Break glass, host hardening, self-healing, email alerts, power-outage recovery, automatic and manual proxy failover and outage drills.
+
+## Break glass: clients cannot connect
+
+For when phones or laptops time out on everything, especially away from home.
+Do this from anywhere; it needs only the Tailscale admin console, not the tailnet.
+
+**Why it is not fixed on the device.** The Tailscale clients reconnect on demand, so
+turning Tailscale or its DNS off on a phone does not stick. With "Override DNS servers"
+ON and only the two Pi-holes listed, a client that cannot reach either loses all DNS,
+not just the internal names. Change the tailnet instead:
+
+1. Admin console, DNS, turn **Override DNS servers** OFF. Clients then use their local
+   resolvers (`vpn.<domain>` is public DNS, so it still resolves). The failover timer
+   does not undo this: within a minute it sees the hand-made change, emails you, and
+   leaves it alone for `MANUAL_OVERRIDE_HOURS` (default 6), then turns it back ON. That
+   is enough time to act without SSH. To hold it longer, from the LAN or the tailnet:
+   `ssh southcom.local sudo touch /var/lib/centcom-dns-failover/paused`.
+2. If everything still times out and the clients use a Pi as an **exit node**, disable
+   it in the admin console (Machines, the Pi, Edit route settings, untick "Use as exit
+   node"), or pick no exit node. Traffic sent to an unreachable exit node times out.
+3. In the admin console, check that northcom, southcom and eastcom are **Connected**.
+   On the LAN, reach each by name (`ssh northcom.local`), which needs neither DNS nor
+   Tailscale, then look at `tailscale status`, `docker ps`, and
+   `/var/lib/centcom-selfheal/events.log`.
+4. From a host: `make check-hosts`, `make check-services`,
+   `journalctl -u centcom-dns-failover -n 50`, and
+   `python3 scripts/dns-failover.py --dry-run` on southcom.
+5. When fixed, turn **Override DNS servers** back ON and remove the `paused` file if you
+   made one. Turning Override on cancels the hold.
+
+**What the failover cannot see.** It probes from southcom, inside the house. It cannot
+detect a path problem seen only by a remote client (a phone on cellular), and both
+Pi-holes share one internet connection, so switching between them cannot help
+with a house-wide outage. "No alert emails" does not mean clients can connect.
 
 ## Host hardening
 

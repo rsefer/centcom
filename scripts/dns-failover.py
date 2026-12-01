@@ -15,6 +15,10 @@ install-dns-failover.sh). Each run:
    standby Caddy in Route 53 (see proxy-failover.py).
 5. Emails (SMTP) on every host state change, override change, and on repeated
    Tailscale API failures. Nothing is sent while the state is steady.
+6. Backs off when someone turns "Override DNS servers" OFF by hand while a Pi-hole
+   is healthy (this script only turns it off when none is): it leaves the setting
+   alone for MANUAL_OVERRIDE_HOURS (default 6), then switches it back on. Clients
+   that reconnect on demand cannot be fixed on the device, so this is the lever.
 
 Safety: nothing is judged or changed unless this host's own tailscaled is Running,
 so a checker that lost its own connectivity cannot turn DNS off tailnet-wide.
@@ -26,7 +30,8 @@ so a checker that lost its own connectivity cannot turn DNS off tailnet-wide.
 Credentials (.env): TS_DNS_OAUTH_CLIENT_ID / TS_DNS_OAUTH_CLIENT_SECRET (OAuth client
 with the `dns` scope; falls back to TS_OAUTH_* / TS_API_KEY), SMTP_HOST, SMTP_PORT,
 SMTP_USERNAME, SMTP_PASSWORD, DNS_ALERT_FROM, DNS_ALERT_TO (comma separated).
-Optional: DNS_PROBE_NAME (default cloudflare.com), DNS_DOWN_AFTER (3), DNS_UP_AFTER (2).
+Optional: DNS_PROBE_NAME (default cloudflare.com), DNS_DOWN_AFTER (3), DNS_UP_AFTER (2),
+MANUAL_OVERRIDE_HOURS (6).
 """
 import argparse
 import datetime
@@ -38,6 +43,8 @@ import socket
 import struct
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -117,14 +124,19 @@ def desired(live_addresses, managed, up_by_ip):
     return healthy + [a for a in live_addresses if a not in managed], True
 
 
-def plan(dns, managed, up_by_ip):
-    """Return (new config or None when nothing changes, list of change descriptions)."""
+def plan(dns, managed, up_by_ip, hold_override=False):
+    """Return (new config or None when nothing changes, list of change descriptions).
+
+    hold_override leaves "Override DNS servers" as it is; the nameserver list still follows health.
+    """
     live = [ns["address"] for ns in dns.get("nameservers", [])]
     addresses, override = desired(live, managed, up_by_ip)
     changes = []
     if addresses != live:
         changes.append(f"nameservers {', '.join(live) or '(none)'} -> {', '.join(addresses) or '(none)'}")
     current = bool(dns.get("preferences", {}).get("overrideLocalDNS"))
+    if hold_override:
+        override = current
     if override != current:
         changes.append(f"Override DNS servers {'ON' if current else 'OFF'} -> {'ON' if override else 'OFF'}")
     if not changes:
@@ -134,6 +146,31 @@ def plan(dns, managed, up_by_ip):
     new["nameservers"] = [existing.get(a, {"address": a, "useWithExitNode": True}) for a in addresses]
     new.setdefault("preferences", {})["overrideLocalDNS"] = override
     return new, changes
+
+
+def manual_hold(state, dns, any_healthy, now, hours):
+    """Decide whether to leave a hand-made "Override DNS servers: OFF" alone.
+
+    This script only turns override off when no Pi-hole is healthy, and records that
+    in state["script_disabled"]. Override found OFF while one is healthy, with no such
+    record, was turned off by a person: hold for `hours` from first sight, then
+    release. Returns (hold, message or None); mutates state["manual_off_until"].
+    """
+    current = bool(dns.get("preferences", {}).get("overrideLocalDNS"))
+    if current or not any_healthy or state.get("script_disabled"):
+        state.pop("manual_off_until", None)
+        return False, None
+    until = state.get("manual_off_until")
+    if until is None:
+        state["manual_off_until"] = now + hours * 3600
+        until_text = datetime.datetime.fromtimestamp(state["manual_off_until"]).strftime("%F %H:%M")
+        return True, (f"Override DNS servers was turned OFF by hand. Leaving it OFF until {until_text} "
+                      f"({hours:g} hours), then it is switched back ON. To keep it off longer, "
+                      f"touch the 'paused' file in {state_dir()}.")
+    if now < until:
+        return True, None
+    del state["manual_off_until"]
+    return False, None
 
 
 # --- Tailscale API ---------------------------------------------------------
@@ -189,6 +226,7 @@ def main():
            (line.partition("=")[::2] for line in (ROOT / ".env").read_text().splitlines()) if k.strip()}}
     env = {k.strip(): v.strip().strip("\"'") for k, v in env.items()}
     down_after, up_after = int(env.get("DNS_DOWN_AFTER", 3)), int(env.get("DNS_UP_AFTER", 2))
+    hold_hours = float(env.get("MANUAL_OVERRIDE_HOURS", 6))
     name = env.get("DNS_PROBE_NAME", "cloudflare.com")
 
     if not local_tailscale_running():
@@ -215,7 +253,16 @@ def main():
     paused = (directory / "paused").exists()
     try:
         get, post = dns_api(tailscale_settings())
-        new, changes = plan(get(), managed, up_by_ip)
+        live = get()
+        hold = False
+        if not paused:
+            hold, note = manual_hold(state, live, any(up_by_ip.values()), time.time(), hold_hours)
+            if note:
+                log(note)
+                messages.append(note)
+            elif hold:
+                log("override was turned off by hand; leaving it alone")
+        new, changes = plan(live, managed, up_by_ip, hold_override=hold)
         state["api_failures"] = 0
         if new and paused:
             log("paused: would change " + "; ".join(changes))
@@ -223,9 +270,11 @@ def main():
             log("dry-run: would change " + "; ".join(changes))
         elif new:
             post(new)
+            if new["preferences"]["overrideLocalDNS"] != bool(live.get("preferences", {}).get("overrideLocalDNS")):
+                state["script_disabled"] = not new["preferences"]["overrideLocalDNS"]
             log("changed " + "; ".join(changes))
             messages.append("Tailscale DNS updated: " + "; ".join(changes) + ".")
-    except (RuntimeError, SystemExit) as error:
+    except (RuntimeError, SystemExit, OSError, ValueError) as error:
         state["api_failures"] = state.get("api_failures", 0) + 1
         log(f"Tailscale API problem ({state['api_failures']} in a row): {error}")
         if state["api_failures"] == API_FAILURES_BEFORE_ALERT:

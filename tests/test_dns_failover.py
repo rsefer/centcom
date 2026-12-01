@@ -61,6 +61,72 @@ class Plan(unittest.TestCase):
         self.assertEqual([ns["address"] for ns in new["nameservers"]], [E, "9.9.9.9"])
         self.assertEqual(new["splitDNS"], dns["splitDNS"])
 
+    def test_hold_override_keeps_it_off_but_still_updates_nameservers(self):
+        new, changes = failover.plan(config([N, E], override=False), [N, E], {N: True, E: False}, hold_override=True)
+        self.assertEqual([ns["address"] for ns in new["nameservers"]], [N])
+        self.assertFalse(new["preferences"]["overrideLocalDNS"])
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(failover.plan(config([N, E], override=False), [N, E], {N: True, E: True},
+                                       hold_override=True), (None, []))
+
+
+class ManualHold(unittest.TestCase):
+    NOW, HOURS = 1_000_000.0, 6
+
+    def hold(self, state, override, healthy=True, now=None):
+        return failover.manual_hold(state, config([N], override=override), healthy, now or self.NOW, self.HOURS)
+
+    def test_hand_made_off_is_held_for_the_window_then_released(self):
+        state = {}
+        hold, note = self.hold(state, False)
+        self.assertTrue(hold)
+        self.assertIn("turned OFF by hand", note)
+        self.assertEqual(state["manual_off_until"], self.NOW + 6 * 3600)
+        self.assertEqual(self.hold(state, False, now=self.NOW + 3600), (True, None))
+        self.assertEqual(self.hold(state, False, now=self.NOW + 6 * 3600), (False, None))
+        self.assertNotIn("manual_off_until", state)
+
+    def test_off_set_by_the_script_is_not_held(self):
+        state = {"script_disabled": True}
+        self.assertEqual(self.hold(state, False), (False, None))
+        self.assertNotIn("manual_off_until", state)
+
+    def test_off_with_no_healthy_pihole_is_not_held(self):
+        self.assertEqual(self.hold({}, False, healthy=False), (False, None))
+
+    def test_turning_it_back_on_clears_the_hold(self):
+        state = {"manual_off_until": self.NOW + 100}
+        self.assertEqual(self.hold(state, True), (False, None))
+        self.assertNotIn("manual_off_until", state)
+
+
+class MainSurvivesNetworkErrors(unittest.TestCase):
+    """A TLS handshake timeout to the Tailscale API once crashed the run and lost its state."""
+
+    def run_main(self, directory, error):
+        import contextlib, io, unittest.mock as mock
+        env = {"STATE_DIRECTORY": directory}
+        with mock.patch.dict("os.environ", env), \
+                mock.patch.object(failover.sync, "pihole_addresses", return_value=[("northcom", N)]), \
+                mock.patch.object(failover, "probe", return_value=True), \
+                mock.patch.object(failover, "local_tailscale_running", return_value=True), \
+                mock.patch.object(failover, "dns_api", side_effect=error), \
+                mock.patch.object(failover.proxy_failover, "enabled", return_value=False), \
+                mock.patch("sys.argv", ["dns-failover.py"]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            return failover.main(), out.getvalue()
+
+    def test_url_error_is_counted_not_raised_and_state_is_saved(self):
+        import json, tempfile, urllib.error
+        with tempfile.TemporaryDirectory() as directory:
+            for error in (urllib.error.URLError("handshake timed out"), TimeoutError("timed out")):
+                code, out = self.run_main(directory, error)
+                self.assertEqual(code, 0)
+                self.assertIn("Tailscale API problem", out)
+            state = json.loads((Path(directory) / "state.json").read_text())
+            self.assertEqual(state["api_failures"], 2)
+            self.assertIn("northcom", state["hosts"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,6 +73,15 @@ nameservers in step:
 - Email over SMTP (same relay as the Beszel hub) on host state changes, DNS changes, and 3 consecutive Tailscale API failures.
 - Nothing is judged unless southcom's own `tailscaled` is Running.
 - `sudo touch /var/lib/centcom-dns-failover/paused` suspends changes; `dns-failover.py --dry-run` reports only.
+- **Hand-made changes are respected.** The script itself turns "Override DNS servers" OFF
+  only when no Pi-hole is healthy, and records that. If it finds Override OFF while a
+  Pi-hole is healthy, a person did it: it emails once, leaves the setting alone for
+  `MANUAL_OVERRIDE_HOURS` (default 6) from first sight, then turns it ON again. Turning
+  it ON by hand cancels the hold. Nameserver changes for an unhealthy Pi-hole still apply.
+  See [Break glass](resilience.md#break-glass-clients-cannot-connect).
+- A network error talking to the Tailscale API (for example a TLS handshake timeout) is
+  counted like any other API failure, so probe results and the proxy failover step still
+  run and save their state.
 
 Setup: create a Tailscale OAuth client with the `dns` scope (Read + Write) and set
 `TS_DNS_OAUTH_CLIENT_ID/SECRET`, `SMTP_HOST/PORT/USERNAME/PASSWORD`, `DNS_ALERT_FROM` and `DNS_ALERT_TO`

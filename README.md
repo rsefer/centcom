@@ -26,9 +26,23 @@ keep the project name `centcom` so named volumes are shared with the full stack.
 | [Hosts and services registry](docs/registry.md) | `services.toml` and the files generated from it |
 | [Dashboard](docs/dashboard.md) | The landing page, Live status and the status agents |
 | [Networking, DNS and TLS](docs/networking.md) | Pi-hole sync, Tailscale policy, DNS failover, DNS records, certificates |
-| [Resilience and recovery](docs/resilience.md) | Host hardening, self-healing, email alerts, power outages, proxy failover, outage drills |
+| [Resilience and recovery](docs/resilience.md) | Break glass, host hardening, self-healing, email alerts, power outages, proxy failover, outage drills |
 | [Backups](docs/backups.md) | What is backed up, S3 setup, restoring |
 | [Applications](docs/applications.md) | Vaultwarden, Doop, Beszel, Excalidraw, openGym |
+
+## Break glass
+
+Phones or laptops cannot connect to anything? The Tailscale clients reconnect on
+demand, so fix it on the tailnet, not the device:
+
+1. Tailscale admin console, DNS: turn **Override DNS servers** OFF. The failover timer
+   leaves a hand-made change alone for 6 hours (and emails you).
+2. If you use a Pi as an exit node, disable it there or pick no exit node.
+3. Check the three Pis are Connected; on the LAN, `ssh <host>.local` needs no DNS.
+4. To hold DNS off longer: `ssh southcom.local sudo touch /var/lib/centcom-dns-failover/paused`.
+   Remove it and turn Override back ON when fixed.
+
+Details: [Break glass](docs/resilience.md#break-glass-clients-cannot-connect).
 
 ## Development checks
 
