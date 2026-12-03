@@ -41,7 +41,7 @@ sync-tailscale-ips: ## Update TAILSCALE_IP_* in every host's .env from tailscale
 check-tailscale-dns: ## Check Tailscale DNS nameservers and override setting via the API (read-only)
 	python3 scripts/check-tailscale-dns.py $(if $(OVERRIDE),--override $(OVERRIDE))
 
-sync-tailscale-dns: ## Point Tailscale DNS nameservers at the Pi-hole hosts (APPLY=1 to write)
+sync-tailscale-dns: ## Point Tailscale DNS nameservers at the Pi-hole hosts, then the public fallbacks (APPLY=1 to write)
 	python3 scripts/sync-tailscale-dns.py $(if $(APPLY),--apply)
 
 check-services: ## Check DNS and service URLs without changing the stack

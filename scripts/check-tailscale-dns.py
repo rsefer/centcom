@@ -3,7 +3,10 @@
 
 Reads GET /api/v2/tailnet/-/dns/configuration and reports:
 
-* nameservers that match no TAILSCALE_IP_<HOST> in .env (stale after a rebuild)  -> problem
+* nameservers that match no TAILSCALE_IP_<HOST> in .env or [dns].fallback in
+  services.toml (stale after a rebuild)                                         -> problem
+* a public fallback listed before a Pi-hole (queries would skip Pi-hole)        -> problem
+* a fallback from services.toml that is not listed                              -> problem
 * "Override DNS servers" (overrideLocalDNS) or MagicDNS turned off                -> problem
 * hosts from .env that are not listed as nameservers                              -> note
 * split DNS routes and search domains (informational)
@@ -28,6 +31,50 @@ ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("tailscale_policy", ROOT / "scripts" / "tailscale-policy.py")
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
+spec = importlib.util.spec_from_file_location("centcom_services", ROOT / "scripts" / "services.py")
+registry = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(registry)
+
+
+def assess(dns, known, pihole_ips, fallbacks):
+    """Return (nameserver rows, notes, problems) for a live DNS configuration.
+
+    known maps a host's Tailscale IP to its name; pihole_ips are the Pi-hole hosts' IPs.
+    """
+    rows, problems, notes = [], [], []
+    prefs = dns.get("preferences", {})
+    if not prefs.get("overrideLocalDNS"):
+        problems.append("Override DNS servers is OFF; clients keep their local resolvers")
+    if not prefs.get("magicDNS"):
+        problems.append("MagicDNS is OFF")
+
+    listed = [ns["address"] for ns in dns.get("nameservers", [])]
+    for ns in dns.get("nameservers", []):
+        addr = ns["address"]
+        if addr in fallbacks:
+            label = "public fallback"
+        else:
+            label = known.get(addr)
+        rows.append(f"nameserver {addr:<16} {label or 'UNKNOWN'}"
+                    + ("" if ns.get("useWithExitNode") else "  (not used with exit nodes)"))
+        if not label:
+            problems.append(f"nameserver {addr} matches no host in .env or fallback in services.toml (stale?)")
+    if not listed:
+        problems.append("no global nameservers configured")
+    for addr, name in known.items():
+        if addr not in listed:
+            notes.append(f"{name} ({addr}) is not a global nameserver")
+    for addr in fallbacks:
+        if addr not in listed:
+            problems.append(f"fallback {addr} from services.toml is not a global nameserver")
+    positions = {addr: i for i, addr in enumerate(listed)}
+    first_fallback = min((positions[a] for a in fallbacks if a in positions), default=None)
+    late_pihole = [a for a in pihole_ips if a in positions and first_fallback is not None
+                   and positions[a] > first_fallback]
+    if late_pihole:
+        problems.append("a public fallback is listed before Pi-hole "
+                        f"{', '.join(late_pihole)}; those queries would skip Pi-hole")
+    return rows, notes, problems
 
 
 def set_override(base, tailnet, token, dns, enabled, assume_yes):
@@ -77,27 +124,13 @@ def main():
         set_override(base, tailnet, token, dns, args.override == "on", args.yes)
         return
 
-    problems, notes = [], []
+    services = registry.load(ROOT / "services.toml")
+    env = registry.parse_env((ROOT / ".env").read_text())
+    pihole_ips = [env[registry.ip_var(h)] for h in registry.pihole_hosts(services) if env.get(registry.ip_var(h))]
+    rows, notes, problems = assess(dns, known, pihole_ips, registry.dns_fallbacks(services))
     prefs = dns.get("preferences", {})
-    if not prefs.get("overrideLocalDNS"):
-        problems.append("Override DNS servers is OFF; clients keep their local resolvers")
-    if not prefs.get("magicDNS"):
-        problems.append("MagicDNS is OFF")
-
-    listed = []
-    for ns in dns.get("nameservers", []):
-        addr = ns["address"]
-        listed.append(addr)
-        name = known.get(addr)
-        print(f"nameserver {addr:<16} {name or 'UNKNOWN'}" + ("" if ns.get("useWithExitNode") else "  (not used with exit nodes)"))
-        if not name:
-            problems.append(f"nameserver {addr} matches no host in .env (stale?)")
-    if not listed:
-        problems.append("no global nameservers configured")
-    for addr, name in known.items():
-        if addr not in listed:
-            notes.append(f"{name} ({addr}) is not a global nameserver")
-
+    for row in rows:
+        print(row)
     print(f"overrideLocalDNS={prefs.get('overrideLocalDNS')} magicDNS={prefs.get('magicDNS')}")
     for domain, servers in (dns.get("splitDNS") or {}).items():
         print(f"split DNS {domain} -> {', '.join(servers) if servers else '(default)'}")

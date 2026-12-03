@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Point the tailnet's global DNS nameservers at the hosts that run Pi-hole.
+"""Point the tailnet's global DNS nameservers at the Pi-hole hosts, then the public fallbacks.
 
     sync-tailscale-dns.py            show the change (read-only)
     sync-tailscale-dns.py --apply    write it
 
 Pi-hole hosts come from [services.pihole].placement in services.toml; their
-Tailscale IPs come from TAILSCALE_IP_<HOST> in .env. Only the nameserver list is
+Tailscale IPs come from TAILSCALE_IP_<HOST> in .env. The public fallback resolvers in
+[dns].fallback follow the Pi-holes. Only the nameserver list is
 replaced (existing useWithExitNode flags are kept, new entries get true); the
 "Override DNS servers" toggle, MagicDNS, split DNS and search domains are left
 as they are. Credentials are the same as tailscale-policy.py.
@@ -38,6 +39,16 @@ def pihole_addresses():
     return result
 
 
+def fallback_addresses():
+    return registry.dns_fallbacks(registry.load(ROOT / "services.toml"))
+
+
+def desired_nameservers(pihole_ips, fallbacks, old):
+    """Pi-holes first, then the fallbacks, keeping each entry's useWithExitNode flag."""
+    ordered = list(pihole_ips) + [a for a in fallbacks if a not in pihole_ips]
+    return [{"address": ip, "useWithExitNode": old.get(ip, True)} for ip in ordered]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true")
@@ -56,8 +67,9 @@ def main():
 
     wanted = pihole_addresses()
     old = {ns["address"]: ns.get("useWithExitNode", True) for ns in dns.get("nameservers", [])}
-    new_list = [{"address": ip, "useWithExitNode": old.get(ip, True)} for _, ip in wanted]
+    new_list = desired_nameservers([ip for _, ip in wanted], fallback_addresses(), old)
     print("Pi-hole hosts:", ", ".join(f"{h}={ip}" for h, ip in wanted))
+    print("fallbacks:", ", ".join(fallback_addresses()) or "(none)")
     print("current:", ", ".join(old) or "(none)")
     print("desired:", ", ".join(ns["address"] for ns in new_list))
     if [ns["address"] for ns in dns.get("nameservers", [])] == [ns["address"] for ns in new_list]:

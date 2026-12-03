@@ -26,6 +26,13 @@ hosts = ["northcom", "southcom", "eastcom"]
 primary = "northcom"
 standby = "southcom"
 
+# Public resolvers listed after the Pi-holes in the tailnet's global nameservers, so a
+# client that cannot reach either Pi-hole still resolves names (those queries skip
+# Pi-hole's ad blocking). They must stay after the Pi-holes: sync-tailscale-dns.py
+# writes them in this order and check-tailscale-dns.py flags any other order.
+[dns]
+fallback = ["9.9.9.9"]
+
 # The status agent runs on every host.
 [status]
 port = 18086               # published on each host's Tailscale IP

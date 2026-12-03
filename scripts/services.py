@@ -11,6 +11,7 @@ Commands:
   checks deploy|failover        tab-separated "name<TAB>path<TAB>optional" lines
 """
 
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,16 @@ def validate(config):
     for role in ("primary", "standby"):
         if config.get("proxy", {}).get(role) not in hosts:
             raise ValueError(f"proxy.{role} must be one of hosts")
+    fallback = config.get("dns", {}).get("fallback", [])
+    if not isinstance(fallback, list) or len(set(fallback)) != len(fallback):
+        raise ValueError("dns.fallback must be a list of unique IP addresses")
+    for address in fallback:
+        try:
+            if not isinstance(address, str):
+                raise TypeError
+            ipaddress.ip_address(address)
+        except (TypeError, ValueError):
+            raise ValueError(f"dns.fallback has an invalid IP address: {address!r}") from None
     status = config.get("status", {})
     if (type(status.get("port")) is not int or not 1 <= status["port"] <= 65535
             or not isinstance(status.get("container"), str)
@@ -121,6 +132,11 @@ def host_ip_ref(config, host):
     if host == config["proxy"]["primary"]:
         return "${%s:-${TAILSCALE_IP:?Set TAILSCALE_IP or %s}}" % (ip_var(host), ip_var(host))
     return ip_ref(host)
+
+
+def dns_fallbacks(config):
+    """Public resolvers that follow the Pi-holes in the tailnet's global nameservers."""
+    return list(config.get("dns", {}).get("fallback", []))
 
 
 def pihole_hosts(config):

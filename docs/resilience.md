@@ -12,6 +12,9 @@ turning Tailscale or its DNS off on a phone does not stick. With "Override DNS s
 ON and only the two Pi-holes listed, a client that cannot reach either loses all DNS,
 not just the internal names. Change the tailnet instead:
 
+If both Pi-holes are unreachable, clients should already resolve through the public
+[fallback nameserver](networking.md#public-fallback-nameserver). If DNS is still dead:
+
 1. Admin console, DNS, turn **Override DNS servers** OFF. Clients then use their local
    resolvers (`vpn.<domain>` is public DNS, so it still resolves). The failover timer
    does not undo this: within a minute it sees the hand-made change, emails you, and

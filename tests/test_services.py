@@ -59,6 +59,21 @@ class ServicesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             registry.upstreams(config, "a")
 
+    def test_dns_fallback_is_optional_and_must_be_unique_ip_addresses(self):
+        self.assertEqual(registry.dns_fallbacks(SAMPLE), [])
+        config = copy.deepcopy(SAMPLE)
+        config["dns"] = {"fallback": ["9.9.9.9", "2620:fe::fe"]}
+        registry.validate(config)
+        self.assertEqual(registry.dns_fallbacks(config), ["9.9.9.9", "2620:fe::fe"])
+        for bad in (["not-an-ip"], ["9.9.9.9", "9.9.9.9"], "9.9.9.9", [9]):
+            with self.subTest(bad=bad):
+                config["dns"] = {"fallback": bad}
+                with self.assertRaises(ValueError):
+                    registry.validate(config)
+
+    def test_repository_registry_lists_the_quad9_fallback(self):
+        self.assertEqual(registry.dns_fallbacks(registry.load(ROOT / "services.toml")), ["9.9.9.9"])
+
     def test_probe_lists(self):
         self.assertEqual(registry.checks(SAMPLE, "deploy"),
                          [("dashboard", "/", False), ("app", "/x/", False)])

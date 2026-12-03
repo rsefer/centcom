@@ -94,6 +94,32 @@ non-Pi-hole host never runs a competing checker. Replacing southcom therefore
 restores the timer, provided the shared `.env` carries the `TS_DNS_OAUTH_*`,
 `SMTP_*` and `DNS_ALERT_*` keys.
 
+## Public fallback nameserver
+
+`[dns].fallback` in `services.toml` (currently `9.9.9.9`, Quad9) lists public resolvers
+that follow the Pi-holes in the tailnet's global nameservers. With "Override DNS servers"
+ON and only the Pi-holes listed, a client that cannot reach either (a phone on cellular
+during a Tailscale blip) loses all DNS; the fallback keeps names resolving. `vpn.<domain>`
+is public DNS, so it still resolves. Pi-hole has no local records or conditional
+forwarding, so no name depends on it.
+
+- **Order is not strict.** Tailscale sends a query to the listed resolvers with later ones
+  starting after a short delay and the first answer winning; both Pi-holes see every
+  query. Measured from a LAN client, 39 of 40 uncached lookups were answered through the
+  Pi-holes and 1 through Quad9. Farther away, where the Pi-holes answer more slowly, the
+  fallback wins more often: those queries skip ad blocking and Quad9 sees them. Tailscale
+  also expands `9.9.9.9` into Quad9's other addresses and a DoH endpoint on the client.
+- **Keep it after the Pi-holes.** `make sync-tailscale-dns` writes Pi-holes then fallbacks,
+  `dns-failover.py` keeps non-Pi-hole nameservers behind the healthy Pi-holes, and
+  `make check-tailscale-dns` fails if a fallback is listed first, is missing, or if a
+  nameserver is unknown.
+- **See what a device uses:** `tailscale dns query <name>` lists its resolvers. To check
+  the split, `dig @100.100.100.100 o-o.myaddr.l.google.com TXT` repeatedly: an egress IP of
+  `138.128.140.x` was answered by Quad9, and anything else came through a Pi-hole.
+- **Remove it** by deleting the `fallback` line, then `make sync-tailscale-dns` and
+  `make sync-tailscale-dns APPLY=1`, or delete the nameserver in the admin console.
+  Until the line is removed, `check-tailscale-dns` reports the missing entry.
+
 ## Tailscale DNS and the wildcard record
 - Custom Tailscale nameservers can cause a troubleshooting loop if DNS is unavailable. Before enabling them, verify both Pi-hole resolvers and retain a way to restore DNS or connect by IP.
 - To avoid creating an A record for every service, add one wildcard A record in Route 53:
