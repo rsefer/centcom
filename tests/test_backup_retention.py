@@ -257,10 +257,15 @@ class BackupRetentionTests(unittest.TestCase):
 
     def test_invalid_retention_fails_before_creating_a_backup(self):
         with tempfile.TemporaryDirectory() as temp:
+            # Run a copy with no alerts.py or .env beside it: a failing backup
+            # emails DNS_ALERT_TO through the repo's real alerts.py and .env.
+            script_dir = Path(temp) / "scripts"
+            script_dir.mkdir()
+            shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
             backups = Path(temp) / "backups"
             env = dict(os.environ, HOME=temp, BACKUP_ROOT=str(backups),
                        BACKUP_RETENTION="invalid")
-            result = subprocess.run(["sh", str(BACKUP_SCRIPT)], env=env,
+            result = subprocess.run(["sh", str(script_dir / "backup.sh")], env=env,
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("positive whole number", result.stderr)
