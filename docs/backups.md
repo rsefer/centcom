@@ -55,3 +55,29 @@ docker compose start vaultwarden
 ```
 The file must be named `vaultwarden_data.tar.gz` for `restore.sh` to find the volume.
 
+## Restore drill
+
+A backup that has never been restored is a guess. `make restore-drill` (run on a
+host) proves the newest backup restores, without touching live data:
+
+- It verifies the S3 copy when `BACKUP_S3_BUCKET` is set, by downloading the host's newest
+  backup (the copy a rebuild would use), else the newest local one. `make restore-drill SOURCE=local`
+  or `SOURCE=s3` forces one; `scripts/restore-drill.py --backup DIR` checks a specific directory.
+- Each archive is unpacked into a throwaway container volume (`python:3.13-alpine`, which the status
+  agent already uses) and checked: it extracts, it holds files, every SQLite database passes
+  `PRAGMA integrity_check`, and the files that service cannot run without are present
+  (`EXPECT` in the script). Vaultwarden must hold at least one user and Pi-hole at least one adlist.
+  `env` (the copy of `.env`) must be present and non-empty.
+- The newest encrypted Vaultwarden backup is checked to be a non-empty age file. The drill cannot
+  decrypt it: that needs your private key, so test that yourself now and then with
+  `age -d -i key.txt <file> | tar tz`.
+- Postgres (Doop) is checked for its version and control files, not started. Meilisearch is not backed up.
+- It prints the time taken and the data unpacked. That is a floor for a real restore, which adds
+  provisioning the Pi (`make new-host`) and starting the services.
+
+The result is in `~/centcom-backups/.last-drill` and the log in `~/centcom/restore-drill.log`.
+Cron runs it monthly (05:00 on the 1st, installed by `setup-cron.sh`). A failing drill emails at once, and
+`alert-watch.py` emails when a host has had no passing drill for 45 days.
+A download needs free disk space equal to one backup under `BACKUP_ROOT`; it is deleted afterwards.
+When you add a new service to `backup.sh`, add what it must contain to `EXPECT`.
+

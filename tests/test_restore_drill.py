@@ -1,0 +1,210 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "restore-drill.py"
+spec = importlib.util.spec_from_file_location("restore_drill", SCRIPT)
+drill = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(drill)
+
+
+def report(**changes):
+    base = {"files": 3, "bytes": 1000, "sqlite": {}, "missing": [], "error": None}
+    base.update(changes)
+    return base
+
+
+class Problems(unittest.TestCase):
+    def test_a_clean_report_passes(self):
+        self.assertEqual(drill.problems_for("caddy_data", report()), [])
+
+    def test_extract_error_missing_files_and_empty_archives_fail(self):
+        self.assertEqual(drill.problems_for("x", report(error="extract failed: eof")), ["extract failed: eof"])
+        self.assertEqual(drill.problems_for("karakeep_data", report(missing=["db.db"])), ["missing db.db"])
+        self.assertIn("archive is empty", drill.problems_for("x", report(files=0)))
+
+    def test_sqlite_integrity_failures_are_reported(self):
+        sqlite = {"db.db": {"integrity": "database disk image is malformed", "tables": {}}}
+        problems = drill.problems_for("karakeep_data", report(sqlite=sqlite))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("db.db failed integrity_check", problems[0])
+
+    def test_vaultwarden_needs_a_user_and_pihole_needs_an_adlist(self):
+        empty = {"db.sqlite3": {"integrity": "ok", "tables": {"users": 0}}}
+        self.assertIn("users has 0 rows", drill.problems_for("vaultwarden_data", report(sqlite=empty))[0])
+        one = {"db.sqlite3": {"integrity": "ok", "tables": {"users": 1}}}
+        self.assertEqual(drill.problems_for("vaultwarden_data", report(sqlite=one)), [])
+        nothing = {"gravity-config.db": {"integrity": "ok", "tables": {"group": None}}}
+        self.assertIn("has no adlist table", drill.problems_for("pihole_data", report(sqlite=nothing))[0])
+
+    def test_a_corrupt_database_is_not_also_blamed_for_missing_rows(self):
+        broken = {"gravity-config.db": {"integrity": "error: malformed", "tables": {}}}
+        self.assertEqual(len(drill.problems_for("pihole_data", report(sqlite=broken))), 1)
+
+
+class Helpers(unittest.TestCase):
+    def test_latest_timestamp_ignores_other_entries(self):
+        self.assertEqual(drill.latest_timestamp(
+            ["20261101-031500", "vaultwarden", ".drill-x", "20261201-031500"]), "20261201-031500")
+        self.assertIsNone(drill.latest_timestamp(["vaultwarden"]))
+
+    def test_s3_prefix_gets_the_host_only_with_a_compose_symlink(self):
+        self.assertEqual(drill.s3_prefix({}, "southcom", True), "centcom/southcom")
+        self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b/"}, "southcom", True), "b/southcom")
+        self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b"}, "southcom", False), "b")
+
+    def test_age_backup_must_be_a_nonempty_age_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(drill.check_vaultwarden_age(temp), [])  # none configured
+            vault = Path(temp, "vaultwarden")
+            vault.mkdir()
+            (vault / "vaultwarden-a-20261101.tar.gz.age").write_bytes(drill.AGE_HEADER + b"\n...")
+            self.assertEqual(drill.check_vaultwarden_age(temp), [])
+            (vault / "vaultwarden-a-20261201.tar.gz.age").write_bytes(b"not encrypted")
+            self.assertIn("not a valid age file", drill.check_vaultwarden_age(temp)[0])
+
+
+def completed(returncode=0, stdout="", stderr=""):
+    return mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+class CheckBackup(unittest.TestCase):
+    def test_archives_are_checked_in_throwaway_containers_with_the_backup_read_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "caddy_data.tar.gz").write_bytes(b"x")
+            (Path(temp) / "env").write_text("A=1\n")
+            with mock.patch.object(drill, "docker", return_value=completed(stdout=json.dumps(report()))) as run:
+                results, extra = drill.check_backup(temp)
+        args = run.call_args.args
+        self.assertEqual(args[:5], ("run", "--rm", "-v", f"{temp}:/backup:ro", "-v"))
+        self.assertIn("/backup/caddy_data.tar.gz", args)
+        self.assertEqual([(name, problems) for name, _, problems in results], [("caddy_data", [])])
+        self.assertEqual(extra, [])
+
+    def test_missing_env_and_empty_backup_are_reported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            results, extra = drill.check_backup(temp)
+        self.assertEqual(results, [])
+        self.assertEqual(len(extra), 2)
+
+    def test_a_failing_or_garbled_checker_is_a_failure_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "a.tar.gz").write_bytes(b"x")
+            with mock.patch.object(drill, "docker", return_value=completed(1, stderr="no such image")):
+                self.assertIn("checker failed", drill.check_backup(temp)[0][0][2][0])
+            with mock.patch.object(drill, "docker", return_value=completed(0, stdout="oops")):
+                self.assertIn("unreadable checker output", drill.check_backup(temp)[0][0][2][0])
+
+
+class Main(unittest.TestCase):
+    def run_main(self, root, argv, env=None, checks=None):
+        env = dict({"BACKUP_ROOT": str(root)}, **(env or {}))
+        with mock.patch.dict(os.environ, {"BACKUP_ROOT": str(root), "BACKUP_S3_BUCKET": env.get("BACKUP_S3_BUCKET", "")}), \
+             mock.patch.object(drill, "check_backup", side_effect=checks), \
+             mock.patch.object(drill.socket, "gethostname", return_value="southcom.local"):
+            alerts = mock.Mock()
+            alerts.settings.return_value = env
+            with mock.patch.object(drill.importlib.util, "spec_from_file_location") as spec_from, \
+                 mock.patch.object(drill.importlib.util, "module_from_spec", return_value=alerts):
+                spec_from.return_value = mock.Mock()
+                code = drill.main(argv)
+        return code, alerts
+
+    def make_backup(self, root, name="20261201-031500"):
+        (root / name).mkdir(parents=True)
+        return root / name
+
+    def test_pass_records_the_marker_and_sends_nothing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_backup(root)
+            code, alerts = self.run_main(root, ["--source", "local"],
+                                         checks=[([("caddy_data", report(), [])], [])])
+            marker = json.loads((root / ".last-drill").read_text())
+        self.assertEqual(code, 0)
+        self.assertTrue(marker["ok"])
+        self.assertEqual(marker["backup"], "20261201-031500")
+        self.assertTrue(marker["ok_time"])
+        alerts.send_email.assert_not_called()
+
+    def test_failure_emails_and_keeps_the_previous_pass_time(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_backup(root)
+            (root / ".last-drill").write_text(json.dumps({"ok": True, "ok_time": "2026-11-01T05:00:10Z"}))
+            code, alerts = self.run_main(root, ["--source", "local"],
+                                         checks=[([("karakeep_data", report(missing=["db.db"]),
+                                                    ["missing db.db"])], [])])
+            marker = json.loads((root / ".last-drill").read_text())
+        self.assertEqual(code, 1)
+        self.assertFalse(marker["ok"])
+        self.assertEqual(marker["ok_time"], "2026-11-01T05:00:10Z")
+        subject, body = alerts.send_email.call_args.args[1:]
+        self.assertEqual(subject, "[centcom] restore drill FAILED on southcom")
+        self.assertIn("karakeep_data: missing db.db", body)
+
+    def test_no_alert_flag_and_no_local_backups(self):
+        with tempfile.TemporaryDirectory() as temp:
+            code, alerts = self.run_main(Path(temp), ["--source", "local", "--no-alert"], checks=[])
+            marker = json.loads((Path(temp) / ".last-drill").read_text())
+        self.assertEqual(code, 1)
+        self.assertIn("no backups under", marker["failures"][0])
+        alerts.send_email.assert_not_called()
+
+    def test_s3_download_is_verified_and_deleted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            seen = {}
+
+            def fake_download(env, host_specific, destination):
+                seen["dir"] = Path(destination)
+                return "20261205-031500"
+
+            def fake_check(directory):
+                seen["existed"] = Path(directory).is_dir()
+                return [("caddy_data", report(), [])], []
+
+            with mock.patch.object(drill, "download_from_s3", side_effect=fake_download):
+                code, _ = self.run_main(root, [], env={"BACKUP_S3_BUCKET": "bucket"}, checks=fake_check)
+            marker = json.loads((root / ".last-drill").read_text())
+            self.assertEqual(code, 0)
+            self.assertTrue(seen["existed"])
+            self.assertFalse(seen["dir"].exists())  # scratch download removed
+            self.assertEqual((marker["source"], marker["backup"]), ("s3", "20261205-031500"))
+
+
+class S3(unittest.TestCase):
+    def test_downloads_the_newest_timestamp_for_this_host(self):
+        listing = completed(stdout="                           PRE 20261101-031500/\n"
+                                   "                           PRE 20261203-031500/\n"
+                                   "                           PRE vaultwarden/\n")
+        calls = []
+
+        def fake(*args, **kw):
+            calls.append(args)
+            return listing if "ls" in args else completed()
+
+        with mock.patch.object(drill, "docker", side_effect=fake), \
+             mock.patch.object(drill.socket, "gethostname", return_value="southcom.local"):
+            stamp = drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, True, "/scratch/x")
+        self.assertEqual(stamp, "20261203-031500")
+        self.assertIn("s3://bkt/centcom/southcom/", calls[0])
+        self.assertIn("s3://bkt/centcom/southcom/20261203-031500/", calls[1])
+
+    def test_listing_failure_and_empty_bucket_raise(self):
+        with mock.patch.object(drill, "docker", return_value=completed(1, stderr="denied")):
+            with self.assertRaisesRegex(RuntimeError, "could not list"):
+                drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, False, "/x")
+        with mock.patch.object(drill, "docker", return_value=completed(0, stdout="")):
+            with self.assertRaisesRegex(RuntimeError, "no timestamped backups"):
+                drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, False, "/x")
+        with self.assertRaisesRegex(RuntimeError, "BACKUP_S3_BUCKET"):
+            drill.download_from_s3({}, False, "/x")
+
+
+if __name__ == "__main__":
+    unittest.main()

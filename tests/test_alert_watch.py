@@ -90,7 +90,28 @@ class LocalChecks(unittest.TestCase):
             self.assertTrue(rows["selfheal"]["active"])
             rows = {r["key"] for r in watch.local_rows(
                 {"BACKUP_ROOT": temp}, {}, NOW, "northcom", selfheal_path=root / "absent")}
-            self.assertEqual(rows, {"backup"})
+            self.assertEqual(rows, {"backup", "restore-drill"})
+
+
+class DrillRow(unittest.TestCase):
+    def marker(self, ok_days_ago):
+        return json.dumps({"ok": False, "ok_time": stamp(ok_days_ago * 24)})
+
+    def test_a_pass_within_45_days_is_fine_and_an_older_one_is_overdue(self):
+        self.assertFalse(watch.drill_overdue(self.marker(30), NOW, NOW, "southcom")[0])
+        overdue, detail = watch.drill_overdue(self.marker(46), NOW, NOW, "southcom")
+        self.assertTrue(overdue)
+        self.assertIn("46 days ago", detail)
+
+    def test_a_failed_drill_does_not_reset_the_clock(self):
+        text = json.dumps({"ok": False, "time": stamp(1), "ok_time": stamp(50 * 24)})
+        self.assertTrue(watch.drill_overdue(text, NOW, NOW, "southcom")[0])
+
+    def test_never_run_is_flagged_once_the_watcher_is_old_enough(self):
+        self.assertFalse(watch.drill_overdue(None, NOW, NOW - 10 * 86400, "southcom")[0])
+        self.assertTrue(watch.drill_overdue(None, NOW, NOW - 46 * 86400, "southcom")[0])
+        self.assertTrue(watch.drill_overdue("not json", NOW, NOW - 46 * 86400, "southcom")[0])
+        self.assertTrue(watch.drill_overdue("{}", NOW, NOW - 46 * 86400, "southcom")[0])
 
 
 class VaultwardenRow(unittest.TestCase):
@@ -162,6 +183,47 @@ class Probes(unittest.TestCase):
         self.assertIn("https://ha.example.test/x", rows["app:ha"]["detail"])
         self.assertFalse(rows["app:rss"]["active"])
         self.assertEqual(rows["app:rss"]["confirm"], 3)
+
+
+class StandbyProxy(unittest.TestCase):
+    CONFIG = Probes.CONFIG
+    VALUES = {"VPN_DOMAIN": "example.test", "TAILSCALE_IP_SOUTHCOM": "100.1.1.2"}
+
+    def rows(self, error, days):
+        with mock.patch.object(watch, "probe_standby", return_value=error) as probe, \
+             mock.patch.object(watch, "cert_days_left", return_value=days):
+            rows = {r["key"]: r for r in watch.standby_rows(self.CONFIG, self.VALUES, NOW)}
+        probe.assert_called_once_with("example.test", "100.1.1.2")
+        return rows
+
+    def test_healthy_standby_raises_nothing(self):
+        rows = self.rows(None, 60)
+        self.assertEqual(set(rows), {"standby:proxy", "standby:cert"})
+        self.assertFalse(rows["standby:proxy"]["active"] or rows["standby:cert"]["active"])
+
+    def test_failing_checks_are_reported_with_the_script_output(self):
+        row = self.rows("dashboard: connection or TLS failure", 60)["standby:proxy"]
+        self.assertTrue(row["active"])
+        self.assertIn("TLS failure", row["detail"])
+        self.assertIn("southcom (100.1.1.2)", row["detail"])
+
+    def test_certificate_under_14_days_alerts_but_an_unreadable_one_does_not(self):
+        self.assertTrue(self.rows(None, 13.2)["standby:cert"]["active"])
+        self.assertIn("13 days", self.rows(None, 13.2)["standby:cert"]["detail"])
+        self.assertFalse(self.rows("tls", None)["standby:cert"]["active"])
+
+    def test_nothing_without_a_domain_or_the_standby_address(self):
+        self.assertEqual(watch.standby_rows(self.CONFIG, {"VPN_DOMAIN": "example.test"}, NOW), [])
+        self.assertEqual(watch.standby_rows(self.CONFIG, {"TAILSCALE_IP_SOUTHCOM": "100.1.1.2"}, NOW), [])
+
+    def test_probe_standby_reports_the_script_failure_lines(self):
+        failed = mock.Mock(returncode=1, stderr="a: down\nb: down\n")
+        with mock.patch.object(watch.subprocess, "run", return_value=failed):
+            self.assertEqual(watch.probe_standby("example.test", "100.1.1.2"), "a: down; b: down")
+        with mock.patch.object(watch.subprocess, "run", return_value=mock.Mock(returncode=0, stderr="")):
+            self.assertIsNone(watch.probe_standby("example.test", "100.1.1.2"))
+        with mock.patch.object(watch.subprocess, "run", side_effect=watch.subprocess.TimeoutExpired("sh", 1)):
+            self.assertIn("timed out", watch.probe_standby("example.test", "100.1.1.2"))
 
 
 class Compose(unittest.TestCase):

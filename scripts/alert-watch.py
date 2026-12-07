@@ -11,13 +11,20 @@ Every host checks itself:
   hours old, on the host that runs Vaultwarden once VAULTWARDEN_AGE_RECIPIENT is set.
 * self-heal gave up: the newest /var/lib/centcom-selfheal/events.log line says
   "reboot suppressed", the dashboard's "Needs attention".
+* restore drill overdue: $BACKUP_ROOT/.last-drill (written by scripts/restore-drill.py,
+  monthly from cron) records no passing drill in the last 45 days. A failing
+  drill also emails at once from the drill itself.
 
 One host also probes the others, so a dead host cannot report itself: the
 DNS_FAILOVER_HOST from .env, else the first host in services.toml without a
 Pi-hole (the host that runs dns-failover.py). It checks
 * each host's status agent (http://<tailscale ip>:<status port>/healthz), and
 * each dashboard application's HTTPS URL; redirects and authentication
-  challenges count as up, as they do on the dashboard.
+  challenges count as up, as they do on the dashboard, and
+* the standby proxy: scripts/check-proxy.sh against its Tailscale IP, and its
+  certificate, which must have more than 14 days left. The standby serves no
+  traffic until failover, so without this a broken standby is found out when it
+  is needed.
 
 Nothing could report the probe host's own failure, so the last other host in
 services.toml (eastcom) checks that one host's status agent and nothing else.
@@ -40,6 +47,8 @@ import json
 import os
 from pathlib import Path
 import socket
+import ssl
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -59,6 +68,8 @@ checks = load("check_services", "check-services.py")
 registry = checks.registry
 
 BACKUP_MAX_AGE = datetime.timedelta(hours=48)
+DRILL_MAX_AGE = datetime.timedelta(days=45)
+CERT_WARN_DAYS = 14
 SELFHEAL_EVENTS = Path("/var/lib/centcom-selfheal/events.log")
 PROBE_CONFIRM = 3
 PROBE_REMIND = 6 * 3600
@@ -121,6 +132,29 @@ def backup_overdue(marker, now, first_seen, host):
     return age > BACKUP_MAX_AGE, detail
 
 
+def drill_overdue(marker, now, first_seen, host):
+    """marker: text of .last-drill (JSON with "ok_time", the last passing run) or None.
+
+    Return (overdue, detail). Only a passing drill counts; a host that has never
+    passed one is flagged once the watcher itself is older than the limit.
+    """
+    now_time = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+    last = None
+    try:
+        last = parse_time(json.loads(marker)["ok_time"]) if marker else None
+    except (ValueError, KeyError, TypeError):
+        pass
+    if last is None:
+        since = datetime.datetime.fromtimestamp(first_seen, datetime.timezone.utc)
+        detail = (f"No passing restore drill is recorded on {host} (checked since {since:%F %T} UTC). "
+                  "Run `make restore-drill` on it.")
+        return now_time - since > DRILL_MAX_AGE, detail
+    age = now_time - last
+    detail = (f"The last passing restore drill on {host} was {last:%F %T} UTC ({age.days} days ago; "
+              f"the limit is {DRILL_MAX_AGE.days}). Run `make restore-drill` and read its output.")
+    return age > DRILL_MAX_AGE, detail
+
+
 def selfheal_attention(lines, host):
     if not lines or "reboot suppressed" not in lines[-1]:
         return False, ""
@@ -148,6 +182,57 @@ def probe_app(url):
         return f"HTTP {error.code}"
     except (OSError, urllib.error.URLError, ValueError) as error:
         return str(error)
+
+
+def probe_standby(domain, ip):
+    """Run check-proxy.sh against the standby proxy; return an error or None."""
+    try:
+        result = subprocess.run(["sh", str(ROOT / "scripts" / "check-proxy.sh"), domain, ip],
+                                capture_output=True, text=True, timeout=240)
+    except (OSError, subprocess.SubprocessError) as error:
+        return str(error)
+    if result.returncode == 0:
+        return None
+    return "; ".join(result.stderr.strip().splitlines()) or f"exit status {result.returncode}"
+
+
+def cert_days_left(domain, ip, now):
+    """Days until the certificate the proxy at ip serves for domain expires.
+
+    Returns None when it cannot be read; probe_standby reports that failure.
+    """
+    context = ssl.create_default_context()
+    try:
+        with socket.create_connection((ip, 443), timeout=10) as raw, \
+                context.wrap_socket(raw, server_hostname=domain) as tls:
+            expires = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+    except (OSError, ValueError, KeyError):
+        return None
+    return (expires - now) / 86400
+
+
+def standby_rows(config, values, now):
+    domain = values.get("VPN_DOMAIN")
+    standby = config.get("proxy", {}).get("standby")
+    ip = registry.host_ip(config, values, standby) if standby else None
+    if not (domain and ip):
+        return []
+    error = probe_standby(domain, ip)
+    days = cert_days_left(domain, ip, now)
+    expiring = days is not None and days < CERT_WARN_DAYS
+    return [
+        {"key": "standby:proxy", "label": "standby proxy failing", "active": error is not None,
+         "detail": (f"The standby proxy {standby} ({ip}) is failing its checks, so failover to it "
+                    f"would not work:\n  {error}"),
+         "recovered": f"The standby proxy {standby} passes its checks again.",
+         "confirm": PROBE_CONFIRM, "remind": PROBE_REMIND},
+        {"key": "standby:cert", "label": "standby proxy certificate expiring", "active": expiring,
+         "detail": (f"The standby proxy {standby} serves a certificate for {domain} that expires in "
+                    f"{days:.0f} days. Caddy should renew it at 30; check its logs and the Route 53 "
+                    f"credentials." if expiring else ""),
+         "recovered": f"The standby proxy {standby} has a fresh certificate again.",
+         "confirm": PROBE_CONFIRM, "remind": LOCAL_REMIND},
+    ]
 
 
 def probe_host_name(config, values):
@@ -267,6 +352,10 @@ def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False
                      "active": overdue, "detail": detail,
                      "recovered": f"The Vaultwarden backup is current again on {host}.",
                      "confirm": 1, "remind": LOCAL_REMIND})
+    overdue, detail = drill_overdue(read_text(root / ".last-drill"), now, state["first_seen"], host)
+    rows.append({"key": "restore-drill", "label": "restore drill overdue", "active": overdue,
+                 "detail": detail, "recovered": f"A restore drill has passed on {host}.",
+                 "confirm": 1, "remind": LOCAL_REMIND})
     events = read_text(selfheal_path)
     if events is not None:
         attention, detail = selfheal_attention(events.splitlines(), host)
@@ -306,6 +395,7 @@ def main(argv):
             probe = probe_host_name(config, env)
             if probe == host:
                 rows += probe_checks(config, env, host)
+                rows += standby_rows(config, env, now)
             elif watcher_host_name(config, env) == host:
                 rows += probe_checks(config, env, host, only=[probe])
         except (OSError, ValueError, KeyError) as error:

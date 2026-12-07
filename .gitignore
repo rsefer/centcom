@@ -10,3 +10,4 @@ backup-vaultwarden.log
 __pycache__/
 /services/caddy/www/src/services.json
 /services/caddy/generated/
+restore-drill.log

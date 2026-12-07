@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra test dashboard-test dashboard-build
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -94,6 +94,9 @@ backup: ## Back up all persistent data now (run on the Pi)
 
 backup-vaultwarden: ## Make an encrypted Vaultwarden backup now (run on the Pi; needs VAULTWARDEN_AGE_RECIPIENT)
 	./scripts/backup-vaultwarden.sh
+
+restore-drill: ## Prove the newest backup restores, without touching live data (run on the Pi): make restore-drill [SOURCE=local|s3]
+	python3 scripts/restore-drill.py $(if $(SOURCE),--source $(SOURCE))
 
 backup-infra: ## Deploy S3 backup bucket + IAM policy: make backup-infra BUCKET=name IAM_USER=name [DAYS=100] (admin AWS creds)
 	./scripts/backup-infra.sh $(BUCKET) $(IAM_USER) $(or $(DAYS),100)

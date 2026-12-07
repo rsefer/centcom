@@ -101,6 +101,10 @@ them, nothing is sent and nothing fails.
 | Backup overdue | `alert-watch.py`, on each host | The last success in `~/centcom-backups/.last-success` is over 48 hours old |
 | Vaultwarden backup overdue | `alert-watch.py`, on the Vaultwarden host | Once `VAULTWARDEN_AGE_RECIPIENT` is set, the last encrypted backup is over 48 hours old; a failed run also emails from the script |
 | Self-heal gave up | `alert-watch.py`, on each host | The newest self-heal event is "reboot suppressed" (the dashboard's "Needs attention") |
+| Standby proxy failing | `alert-watch.py`, on the probe host | `check-proxy.sh` against the standby proxy's Tailscale IP fails for 15 minutes, so failover to it would not work |
+| Standby proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the standby serves has under 14 days left (Caddy should renew at 30) |
+| Restore drill failed | `restore-drill.py`, on the host | Immediately, with each failing archive; see [Restore drill](backups.md#restore-drill) |
+| Restore drill overdue | `alert-watch.py`, on each host | No passing drill in `~/centcom-backups/.last-drill` for 45 days |
 | Host or application down | `alert-watch.py`, on one host (and eastcom for that host) | Still failing after 3 runs (15 minutes) |
 
 `alert-watch.py` runs from cron every 5 minutes on every host; `setup-cron.sh`
@@ -116,7 +120,9 @@ three hosts would send three copies. It is `DNS_FAILOVER_HOST` from `.env`, or
 else the first host in `services.toml` without a Pi-hole (southcom). It checks each
 host's status agent (`/healthz`) and each dashboard application's HTTPS URL, with
 the same rule as the dashboard: redirects and authentication challenges count as
-up. That host cannot report its own failure, so the last other host in
+up. It also probes the standby proxy directly, because the standby serves no traffic
+until failover and a stale certificate or broken config there would otherwise only
+show up when it is needed. That host cannot report its own failure, so the last other host in
 `services.toml` (eastcom) checks that one host's status agent and nothing else,
 with the same 15-minute rule, and emails when it goes quiet. This is an alert
 only: DNS failover and proxy failover run on that host and stop while it is down,
