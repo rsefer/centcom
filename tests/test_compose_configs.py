@@ -201,6 +201,7 @@ class ComposeConfigTests(unittest.TestCase):
                          "https://executor.example.com")
         self.assertEqual(executor["image"],
                          "ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.80")
+        self.assertEqual(executor["environment"]["EXECUTOR_APPS_ALLOW_PRIVATE_FETCH"], "true")
         self.assertEqual({v["source"] for v in executor["volumes"]}, {"executor_data"})
         for service in (
             "beszel", "doop", "excalidraw", "executor", "karakeep", "opengym-app", "rss", "vaultwarden"

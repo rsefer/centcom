@@ -16,6 +16,10 @@ services:
       BETTER_AUTH_URL: https://executor.${VPN_DOMAIN}
       EXECUTOR_NO_UPDATE_CHECK: "1"
       DO_NOT_TRACK: "1"
+      # Executor refuses to connect to private and tailnet addresses by default,
+      # which blocks connecting the other tailnet-only apps (e.g. openGym's MCP at
+      # gym.${VPN_DOMAIN}). The site is itself tailnet-only with a single owner.
+      EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "true"
     volumes:
       - executor_data:/app/data
     mem_limit: 1g
