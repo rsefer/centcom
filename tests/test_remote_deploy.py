@@ -37,6 +37,72 @@ class RemoteDeployTests(RemoteHostsFixture):
             ).strip()
             self.assertEqual(actual, expected)
 
+    NOISY_RELOAD = ('#!/bin/sh\nprintf "%s reload.sh\\n" "$TEST_HOST" >> "$TEST_LOG"\n'
+                    'echo " Container caddy Recreate"\necho "Service caddy is ready (healthy)"\n'
+                    '[ "$TEST_HOST" != southcom ] || echo "Warning: FreshRSS extension install failed"\n'
+                    '[ "$TEST_HOST" != "${RELOAD_FAIL_HOST:-}" ] || { echo "boom: pull timed out"; exit 1; }\n')
+
+    def noisy(self):
+        self.publish_file("scripts/reload.sh", self.NOISY_RELOAD)
+
+    def test_output_is_one_line_per_step_with_the_chatter_in_a_log(self):
+        self.noisy()
+        log = self.root / "deploy.log"
+        result = self.deploy(DEPLOY_LOG=str(log))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Container caddy", result.stdout)
+        self.assertNotIn("is ready", result.stdout)
+        lines = result.stdout.splitlines()
+        self.assertTrue(lines[0].startswith("Deploying "), lines[0])
+        self.assertIn("northcom, southcom", lines[0])
+        self.assertTrue(any("preflight" in line and "✓" in line for line in lines))
+        for host in ("northcom", "southcom"):
+            row = next(line for line in lines if line.strip().startswith(host))
+            self.assertIn("✓", row)
+            self.assertIn("→", row)  # the commit it moved from and to
+        self.assertTrue(any("checks" in line and "✓" in line for line in lines))
+        self.assertIn("Container caddy Recreate", log.read_text())  # nothing is lost
+        self.assertIn("== deploy southcom", log.read_text())
+
+    def test_a_host_already_at_the_commit_says_so(self):
+        self.noisy()
+        self.deploy()
+        result = self.deploy()
+        self.assertIn("services refreshed", result.stdout)
+        self.assertNotIn("→", result.stdout)
+
+    def test_warnings_are_shown_but_do_not_fail_the_deploy(self):
+        self.noisy()
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("! Warning: FreshRSS extension install failed", result.stdout)
+
+    def test_a_failing_host_shows_the_end_of_its_output_and_stops(self):
+        self.noisy()
+        log = self.root / "deploy.log"
+        result = self.deploy(RELOAD_FAIL_HOST="northcom", DEPLOY_LOG=str(log))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Deploy of northcom failed", result.stderr)
+        self.assertIn("boom: pull timed out", result.stderr)
+        self.assertIn(str(log), result.stderr)
+        self.assertNotIn("southcom reload.sh", self.log.read_text())
+
+    def test_verbose_streams_everything(self):
+        self.noisy()
+        result = self.deploy(VERBOSE="1")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Container caddy Recreate", result.stdout)
+        self.assertIn("Service caddy is ready", result.stdout)
+
+    def test_a_failed_preflight_shows_its_message_once(self):
+        self.write_env("northcom", "NEW_KEY=1\n")
+        self.write_env("southcom", "")
+        self.publish_file(".env.sample", "NEW_KEY=\n")
+        result = self.deploy()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Preflight on southcom failed", result.stderr)
+        self.assertEqual(result.stderr.count("missing keys"), 1)
+
     def test_records_previous_commit_only_when_head_moves(self):
         first = self.head("northcom")
         second = self.publish("second")

@@ -5,8 +5,54 @@ set -eu
 TARGET_HOST="${1:-all}"
 TARGET_BRANCH="${2:-main}"
 
+# Usage: remote-deploy.sh [host|all] [branch]
+#
+# Prints one line per step. The full output of every step goes to
+# $DEPLOY_LOG (default: ${TMPDIR:-/tmp}/centcom-deploy.log, replaced on each run),
+# and a failing step prints the end of its output. VERBOSE=1 streams everything.
+
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 cd "$(dirname "$SCRIPT_DIR")"
+
+LOG="${DEPLOY_LOG:-${TMPDIR:-/tmp}/centcom-deploy.log}"
+OUT="$(mktemp)"
+trap 'rm -f "$OUT" "$OUT.rc"' EXIT
+: > "$LOG"
+STARTED="$(date +%s)"
+
+# run LABEL COMMAND...: run a step with its output captured in $OUT and $LOG,
+# or streamed with VERBOSE=1. Sets RUN_STATUS; never aborts the script itself.
+run() {
+	label="$1"
+	shift
+	printf '\n== %s\n' "$label" >> "$LOG"
+	if [ -n "${VERBOSE:-}" ]; then
+		echo "== $label"
+		{ rc=0; "$@" || rc=$?; echo "$rc" > "$OUT.rc"; } 2>&1 | tee "$OUT"
+	else
+		{ rc=0; "$@" || rc=$?; echo "$rc" > "$OUT.rc"; } > "$OUT" 2>&1
+	fi
+	cat "$OUT" >> "$LOG"
+	RUN_STATUS="$(cat "$OUT.rc")"
+}
+
+# fail LABEL: report a failed step (the end of its output, unless it was already
+# streamed) and stop with that step's status.
+fail() {
+	printf '\n✗ %s failed\n' "$1" >&2
+	[ -n "${VERBOSE:-}" ] || grep -v '^centcom-deployed ' "$OUT" | tail -n 40 >&2
+	echo "Full output: $LOG" >&2
+	exit "$RUN_STATUS"
+}
+
+elapsed() {
+	seconds=$(( $(date +%s) - $1 ))
+	if [ "$seconds" -ge 60 ]; then
+		printf '%dm%02ds' $((seconds / 60)) $((seconds % 60))
+	else
+		printf '%ds' "$seconds"
+	fi
+}
 
 case "$TARGET_BRANCH" in
 	''|*[!a-zA-Z0-9._/-]*|-*)
@@ -55,8 +101,9 @@ connect() {
 	fi
 }
 
-for host in $HOSTS; do
-	echo "Checking $host"
+# preflight HOST: the checks that must pass before any host changes.
+preflight() {
+	host="$1"
 	expected_host="-"
 	if [ "$TARGET_HOST" = all ]; then
 		expected_host="$host"
@@ -109,24 +156,37 @@ for host in $HOSTS; do
 		fi
 	fi
 REMOTE
+}
+
+echo "Deploying $(git log -1 --format='%h %s' "$TARGET_COMMIT") to $(echo $HOSTS | sed 's/ /, /g')"
+for host in $HOSTS; do
+	run "preflight $host" preflight "$host"
+	[ "$RUN_STATUS" -eq 0 ] || fail "Preflight on $host"
 done
+echo "  preflight  ✓ all hosts ready"
+
+backup_host() {
+	connect "$1" sh -s <<'REMOTE'
+	set -eu
+	cd ~/centcom
+	./scripts/backup.sh
+REMOTE
+}
 
 # Optional snapshot of every host before any of them changes (make deploy BACKUP=1).
 # A failed backup stops the deploy while all hosts are still untouched.
 if [ -n "${DEPLOY_BACKUP:-}" ]; then
 	for host in $HOSTS; do
-		echo "Backing up $host before deploying"
-		connect "$host" sh -s <<'REMOTE'
-	set -eu
-	cd ~/centcom
-	./scripts/backup.sh
-REMOTE
+		printf '  %-10s ' "backup $host"
+		step_start="$(date +%s)"
+		run "backup $host" backup_host "$host"
+		[ "$RUN_STATUS" -eq 0 ] || fail "Backup of $host"
+		echo "✓ ($(elapsed "$step_start"))"
 	done
 fi
 
-for host in $HOSTS; do
-	echo "Deploying $host"
-	connect "$host" sh -s -- "$TARGET_COMMIT" <<'REMOTE'
+deploy_host() {
+	connect "$1" sh -s -- "$TARGET_COMMIT" <<'REMOTE'
 	set -eu
 	cd ~/centcom
 	if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
@@ -140,14 +200,47 @@ for host in $HOSTS; do
 	if [ "$(git rev-parse HEAD)" != "$before" ]; then
 		git update-ref refs/centcom/previous-deploy "$before"
 	fi
+	echo "centcom-deployed $(git rev-parse --short "$before") $(git rev-parse --short HEAD)"
 	./scripts/setup-cron.sh
 	./scripts/reload.sh
 REMOTE
+}
+
+for host in $HOSTS; do
+	printf '  %-10s ' "$host"
+	step_start="$(date +%s)"
+	run "deploy $host" deploy_host "$host"
+	[ "$RUN_STATUS" -eq 0 ] || fail "Deploy of $host"
+	versions="$(sed -n 's/^centcom-deployed //p' "$OUT")"
+	before="${versions% *}"
+	after="${versions#* }"
+	if [ "$before" = "$after" ]; then
+		note="at $after, services refreshed"
+	else
+		note="$before → $after"
+	fi
+	echo "✓ $note ($(elapsed "$step_start"))"
+	# Warnings do not fail a deploy but should not be buried in the log.
+	grep -i '^warning:' "$OUT" | sed 's/^/             ! /' || true
 done
 
-echo "Checking DNS and service URLs from $host"
-connect "$host" sh -s <<'REMOTE'
+check_services() {
+	connect "$host" sh -s <<'REMOTE'
 	set -eu
 	cd ~/centcom
 	python3 scripts/check-services.py
 REMOTE
+}
+
+printf '  %-10s ' "checks"
+run "check services from $host" check_services
+if [ "$RUN_STATUS" -ne 0 ]; then
+	if [ -z "${VERBOSE:-}" ]; then
+		echo
+		cat "$OUT" >&2
+	fi
+	echo "Full output: $LOG" >&2
+	exit "$RUN_STATUS"
+fi
+echo "✓ DNS and $(grep -c '^https://' "$OUT") service URLs reachable (from $host)"
+echo "Deployed in $(elapsed "$STARTED"). Full output: $LOG"

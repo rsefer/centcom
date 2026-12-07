@@ -12,6 +12,11 @@ working tree and active cron on each Pi, and a fast-forwardable `main` branch.
 Local uncommitted changes are not deployed, and local commits not yet pushed
 cause deployment to stop. If a host fails during deployment after preflight,
 earlier hosts may already be updated; fix the problem and run it again.
+`make deploy` prints one line per step (preflight, each host with the commit it
+moved from and to, and the final checks) and surfaces any `Warning:` a host
+reports. The full output of every step goes to `${TMPDIR:-/tmp}/centcom-deploy.log`
+(`DEPLOY_LOG=path` changes it; each run replaces it). A failing step prints the end
+of its own output and the log path. `VERBOSE=1 make deploy` streams everything.
 `make deploy HOST=northcom.local` targets one SSH host; `BRANCH=name` selects
 another published branch.
 After deploying, the last selected host checks both configured Pi-hole
