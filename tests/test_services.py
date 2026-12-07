@@ -21,7 +21,7 @@ SAMPLE = {
     "proxy": {"primary": "a", "standby": "b"},
     "status": {"port": 9000, "container": "status:80"},
     "services": {
-        "app": {"title": "App", "icon": "app.svg", "dashboard": "primary", "path": "/x/",
+        "app": {"title": "App", "icon": "app.svg", "dashboard": "tools", "path": "/x/",
                 "container": "app:80", "placement": [{"host": "b", "port": 8001}],
                 "checks": ["deploy", "failover"]},
         "dns": {"container": "dns:80", "placement": [{"host": "a"}, {"host": "b", "port": 8002}]},

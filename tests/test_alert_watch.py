@@ -153,7 +153,7 @@ class Probes(unittest.TestCase):
         values = {"VPN_DOMAIN": "example.test", "TAILSCALE_IP_NORTHCOM": "100.1.1.1",
                   "TAILSCALE_IP_SOUTHCOM": "100.1.1.2", "TAILSCALE_IP_EASTCOM": "100.1.1.3"}
         config = dict(self.CONFIG, services={
-            **self.CONFIG["services"], "rss": {"dashboard": "primary", "title": "RSS", "icon": "i"}})
+            **self.CONFIG["services"], "rss": {"dashboard": "tools", "title": "RSS", "icon": "i"}})
         with mock.patch.object(watch, "probe_agent", return_value="refused") as agent, \
              mock.patch.object(watch, "probe_app") as app:
             rows = watch.probe_checks(config, values, "eastcom", only=["southcom"])
@@ -166,8 +166,8 @@ class Probes(unittest.TestCase):
     def test_probe_rows_report_each_host_and_application(self):
         config = dict(self.CONFIG, services={
             "pihole": self.CONFIG["services"]["pihole"],
-            "rss": {"dashboard": "primary", "title": "RSS", "icon": "i"},
-            "ha": {"dashboard": "primary", "path": "/x", "title": "HA", "icon": "i"},
+            "rss": {"dashboard": "tools", "title": "RSS", "icon": "i"},
+            "ha": {"dashboard": "tools", "path": "/x", "title": "HA", "icon": "i"},
             "hidden": {}})
         values = {"VPN_DOMAIN": "example.test", "TAILSCALE_IP_NORTHCOM": "100.1.1.1",
                   "TAILSCALE_IP_SOUTHCOM": "100.1.1.2"}

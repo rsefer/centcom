@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { backupStatus } from './backup-status.js';
 import { selfHealStatus } from './selfheal-status.js';
 import { statusSummary } from './status-summary.js';
@@ -25,15 +25,22 @@ import {
 // Hosts and services come from services.toml via `make generate`.
 const configured = (group) => registry.services.filter((service) => service.group === group);
 
-const PRIMARY_SERVICES = configured('primary');
+const TOOLS_SERVICES = configured('tools');
+const HOME_SERVICES = configured('home');
 
-const HEALTH_SERVICES = [
+const SYSTEM_SERVICES = [
 	{ title: 'Tailscale Admin', icon: 'images/tailscale.svg', href: 'https://login.tailscale.com/admin/machines' },
-	...configured('health'),
+	...configured('system'),
 	{ title: 'Live status', icon: 'images/bell-dot.svg', href: '/live-status', status: true },
 ];
 
-const SERVICES = [...PRIMARY_SERVICES, ...HEALTH_SERVICES];
+const SECTIONS = [
+	{ title: 'Tools', items: TOOLS_SERVICES },
+	{ title: 'Home', items: HOME_SERVICES },
+	{ title: 'System / Network', items: SYSTEM_SERVICES },
+].filter(({ items }) => items.length > 0);
+
+const SERVICES = [...TOOLS_SERVICES, ...HOME_SERVICES, ...SYSTEM_SERVICES];
 const STATUS_HOSTS = registry.hosts;
 const STATUS_SERVICES = SERVICES.filter(({ service }) => service).map(({ service }) => service);
 
@@ -348,19 +355,17 @@ export default function App() {
 						</>
 					) : (
 						<>
-							<Heading as="h2" size="1" color="gray" mb="3" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>Apps</Heading>
-							<Grid className="service-grid" columns={{ initial: '1', sm: '2' }} gap="3">
-								{PRIMARY_SERVICES.map((item) => (
-									<ServiceCard key={item.title} item={item} />
-								))}
-							</Grid>
-							<Separator size="4" my="5" style={{ width: '100%' }} />
-							<Heading as="h2" size="1" color="gray" mb="3" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>System</Heading>
-							<Grid className="service-grid" columns={{ initial: '1', sm: '2' }} gap="3">
-								{HEALTH_SERVICES.map((item) => (
-									<ServiceCard key={item.title} item={item} summary={summary} />
-								))}
-							</Grid>
+							{SECTIONS.map(({ title, items }, index) => (
+								<Fragment key={title}>
+									{index > 0 && <Separator size="4" my="5" style={{ width: '100%' }} />}
+									<Heading as="h2" size="1" color="gray" mb="3" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>{title}</Heading>
+									<Grid className="service-grid" columns={{ initial: '1', sm: '2' }} gap="3">
+										{items.map((item) => (
+											<ServiceCard key={item.title} item={item} summary={summary} />
+										))}
+									</Grid>
+								</Fragment>
+							))}
 						</>
 					)}
 					<Flex justify="center" mt="6">
