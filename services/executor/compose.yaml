@@ -1,0 +1,30 @@
+# Executor (https://executor.sh): self-hosted via the published single-container
+# image (API, MCP endpoint, auth, dashboard and an embedded PGlite database).
+# There is no separate database; everything, including the generated auth and
+# encryption keys, lives in executor_data. Pinned to the 2.x beta line; set
+# EXECUTOR_VERSION in .env to upgrade. No secrets are needed in .env: Executor
+# generates its keys into the volume on first start.
+services:
+  executor:
+    extends:
+      file: ../common/compose.yaml
+      service: networked-service
+    image: ghcr.io/usefulsoftwareco/executor-selfhost:${EXECUTOR_VERSION:-2.0.0-beta.80}
+    container_name: executor
+    init: true
+    environment:
+      BETTER_AUTH_URL: https://executor.${VPN_DOMAIN}
+      EXECUTOR_NO_UPDATE_CHECK: "1"
+      DO_NOT_TRACK: "1"
+    volumes:
+      - executor_data:/app/data
+    mem_limit: 1g
+    # The image defines its own HEALTHCHECK (120s start period for the slow
+    # first boot on a Pi); /health returns 503 until the database is ready.
+
+volumes:
+  executor_data:
+
+networks:
+  caddy_net:
+    external: true

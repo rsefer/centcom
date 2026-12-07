@@ -28,6 +28,18 @@ set it back to `false` and deploy again. Keep signups closed.
 - Realtime collaboration uses a WebSocket at `/ws`, and agents connect to `/mcp`. Caddy proxies the whole site, so both work with no extra route. Hosted MCP clients cannot reach the tailnet; use a client on a tailnet device (see openGym's remote MCP notes).
 - Backups stop `doop` and `doop-db` briefly each night, then archive the `doop_pg` and `doop_data` volumes. Restore with `docker compose stop doop doop-db`, `./scripts/restore.sh doop_pg.tar.gz`, `./scripts/restore.sh doop_data.tar.gz`, then `docker compose up -d`.
 
+## Executor
+
+[Executor](https://executor.sh) is an MCP and integrations hub. It runs only on southcom, at `https://executor.${VPN_DOMAIN}`, from upstream's published single-container image (`ghcr.io/usefulsoftwareco/executor-selfhost`, amd64 and arm64). The container runs the API, MCP endpoint, auth, dashboard and an embedded PGlite database, so there is no Postgres sidecar.
+
+- The image is pinned to the 2.x beta line, `2.0.0-beta.80` (upstream publishes no floating `2` tag). To upgrade, set `EXECUTOR_VERSION=<new tag>` in `.env` and run `make reload`. Back up first; it is a beta and there is no downgrade path.
+- No secrets go in `.env`. Executor generates its auth secret, encryption key and install id into the `executor_data` volume (`/app/data`) on first start. Those keys are required to open the database, so restore the whole volume together, never the database alone. Keep a copy of a backup off the host.
+- After the first deploy, open the site and finish **Set up Executor**: the first successful setup creates the organization and its owner. The site is reachable only over Tailscale, but do it before sharing the link.
+- First boot can take a minute or more on a slow disk; `/health` answers 503 until the database is ready, and the image's own health check allows a 120 second start period. The container is limited to 1 GB; upstream publishes no minimum, so watch it in Beszel.
+- Update checks and usage analytics are switched off (`EXECUTOR_NO_UPDATE_CHECK`, `DO_NOT_TRACK`).
+- Executor's app web pages need a wildcard hostname and certificate (`EXECUTOR_APP_UI_BASE_URL`) and are not set up here. Hosted MCP clients and public OAuth callbacks cannot reach the tailnet; use a client on a tailnet device (see openGym's remote MCP notes). `EXECUTOR_TRUSTED_PROXIES` is not set, so its rate limits see Caddy rather than each client, which is fine for a tailnet-only site.
+- Backups stop `executor` briefly each night, then archive the `executor_data` volume. Restore with `docker compose stop executor`, `./scripts/restore.sh executor_data.tar.gz`, then `docker compose up -d`.
+
 ## Host monitoring (Beszel)
 - The Beszel hub is available at `https://beszel.${VPN_DOMAIN}`; its data is stored in the `beszel_data` volume. In the split deployment, the hub and its local agent run on southcom, and northcom and eastcom run separate agents.
 - Agents use host networking and the read-only Docker socket for host and container metrics. The southcom agent connects over a shared Unix socket. The northcom and eastcom agents listen for authenticated SSH on their Tailscale IPs, port 45876, using the hub's public key; they do not use WebSocket tokens.

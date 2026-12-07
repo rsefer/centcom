@@ -13,6 +13,7 @@
 //   18081-18084  southcom apps (incl. Doop on 18083), read directly by the other Caddy
 //   18087        southcom Karakeep, read directly by the other Caddy
 //   18088        southcom Vaultwarden, read directly by the other Caddy
+//   18089        southcom Executor, read directly by the other Caddy
 //   18085        eastcom Pi-hole admin API (Caddy, Nebula Sync)
 //   18086        status agent on every host
 //   18090        Beszel hub (southcom)
@@ -75,7 +76,7 @@
 		{
 			"src": ["tag:centcom"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:18081-18088", "tcp:18090", "tcp:45876"],
+			"ip":  ["tcp:18081-18089", "tcp:18090", "tcp:45876"],
 		},
 		// Caddy -> tailnet HTTPS machines it proxies.
 		{

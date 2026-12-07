@@ -100,6 +100,38 @@ class BackupRetentionTests(unittest.TestCase):
             self.assertIn("centcom_vaultwarden_data:/source:ro", calls)
             self.assertIn("compose start vaultwarden", calls)
 
+    def test_executor_backup_stops_app_and_archives_its_volume(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script_dir = root / "scripts"
+            script_dir.mkdir()
+            shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            docker_log = root / "docker.log"
+            docker = bin_dir / "docker"
+            docker.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" "$*" >> "$DOCKER_LOG"\n'
+                'if [ "$1 $2 $3" = "compose config --services" ]; then\n'
+                '  printf "executor\\n"\n'
+                'elif [ "$1 $2" = "compose ps" ]; then\n'
+                '  printf "running\\n"\n'
+                "fi\n"
+                "exit 0\n"
+            )
+            docker.chmod(0o755)
+            env = dict(os.environ, HOME=temp, BACKUP_ROOT=str(root / "backups"),
+                       DOCKER_LOG=str(docker_log), PATH=f"{bin_dir}:{os.environ['PATH']}")
+            subprocess.run(
+                ["sh", str(script_dir / "backup.sh")], env=env,
+                capture_output=True, text=True, check=True,
+            )
+            calls = docker_log.read_text()
+            for expected in ("compose stop executor", "centcom_executor_data:/source:ro",
+                             "compose start executor"):
+                self.assertIn(expected, calls)
+
     def test_doop_backup_stops_app_and_database_and_archives_both_volumes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

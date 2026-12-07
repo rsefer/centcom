@@ -9,4 +9,5 @@ include:
   - services/status/compose.yaml
   - services/karakeep/compose.yaml
   - services/doop/compose.yaml
+  - services/executor/compose.yaml
   - services/vaultwarden/compose.yaml

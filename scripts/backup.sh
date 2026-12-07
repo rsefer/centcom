@@ -166,6 +166,15 @@ archive_mount doop_data centcom_doop_data
 restart_services
 fi
 
+# Executor: executor_data holds the embedded PGlite database plus the generated
+# auth and encryption keys. Stop it briefly for a consistent copy; restoring the
+# database requires the keys from the same archive.
+if has_service executor; then
+	stop_service executor
+	archive_mount executor_data centcom_executor_data
+	restart_services
+fi
+
 # Vaultwarden: stop briefly so its SQLite database, encryption keys, and
 # attachments are captured as one consistent backup.
 if has_service vaultwarden; then

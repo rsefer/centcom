@@ -82,6 +82,11 @@ services:
       file: services/doop/compose.yaml
       service: doop-db
 
+  executor:
+    extends:
+      file: services/caddy/generated/southcom.compose.yaml
+      service: executor
+
   vaultwarden:
     extends:
       file: services/caddy/generated/southcom.compose.yaml
@@ -106,6 +111,7 @@ volumes:
   karakeep_meili:
   doop_data:
   doop_pg:
+  executor_data:
   vaultwarden_data:
   status_data:
 

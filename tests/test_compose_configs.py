@@ -84,6 +84,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "BESZEL_UPSTREAM": f"{southcom}:18090",
                 "KEEP_UPSTREAM": f"{southcom}:18087",
                 "DOOP_UPSTREAM": f"{southcom}:18083",
+                "EXECUTOR_UPSTREAM": f"{southcom}:18089",
                 "VAULT_UPSTREAM": f"{southcom}:18088",
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",
@@ -95,6 +96,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "BESZEL_UPSTREAM": "beszel:8090",
                 "KEEP_UPSTREAM": "karakeep:3000",
                 "DOOP_UPSTREAM": "doop:4400",
+                "EXECUTOR_UPSTREAM": "executor:4400",
                 "VAULT_UPSTREAM": "vaultwarden:80",
                 "STATUS_NORTHCOM_UPSTREAM": f"{northcom}:18086",
                 "STATUS_SOUTHCOM_UPSTREAM": "status-agent:8080",
@@ -194,8 +196,14 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertEqual({v["source"] for v in doop["volumes"]}, {"doop_data"})
         self.assertEqual({v["source"] for v in services["doop-db"]["volumes"]}, {"doop_pg"})
         self.assertNotIn("ports", services["doop-db"])
+        executor = services["executor"]
+        self.assertEqual(executor["environment"]["BETTER_AUTH_URL"],
+                         "https://executor.example.com")
+        self.assertEqual(executor["image"],
+                         "ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.80")
+        self.assertEqual({v["source"] for v in executor["volumes"]}, {"executor_data"})
         for service in (
-            "beszel", "doop", "excalidraw", "karakeep", "opengym-app", "rss", "vaultwarden"
+            "beszel", "doop", "excalidraw", "executor", "karakeep", "opengym-app", "rss", "vaultwarden"
         ):
             self.assertIn("100.97.91.90", {p["host_ip"] for p in services[service]["ports"]})
 

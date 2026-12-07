@@ -108,7 +108,7 @@ class RestoreTests(unittest.TestCase):
         self.assertIn("centcom_karakeep_data:/target", self.docker_log.read_text())
 
     def test_doop_archives_target_their_named_volumes(self):
-        for name in ("doop_pg", "doop_data"):
+        for name in ("doop_pg", "doop_data", "executor_data"):
             with self.subTest(name=name):
                 self.docker_log.write_text("")
                 self.archive = self.root / f"{name}.tar.gz"

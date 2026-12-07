@@ -132,6 +132,14 @@ container = "doop:4400"
 placement = [{ host = "southcom", port = 18083 }]
 checks = ["deploy", "failover"]
 
+[services.executor]
+title = "Executor"
+icon = "images/executor.svg"
+dashboard = "primary"
+container = "executor:4400"
+placement = [{ host = "southcom", port = 18089 }]
+checks = ["deploy", "failover"]
+
 [services.beszel]
 title = "Beszel"
 icon = "images/beszel.svg"

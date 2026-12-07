@@ -16,6 +16,7 @@
 #   docker compose stop vaultwarden   (for vaultwarden_data)
 #   docker compose stop karakeep      (for karakeep_data)
 #   docker compose stop doop doop-db  (for doop_data and doop_pg)
+#   docker compose stop executor      (for executor_data)
 #
 # karakeep_data: the backup leaves out queue.db (recreated on start) and the
 # Meilisearch index (karakeep_meili is not backed up). After restoring, start
@@ -44,7 +45,7 @@ case "$NAME" in
 esac
 
 case "$NAME" in
-	opengym_data|pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data|vaultwarden_data|karakeep_data|doop_pg|doop_data)
+	opengym_data|pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data|vaultwarden_data|karakeep_data|doop_pg|doop_data|executor_data)
 		TARGET="centcom_$NAME"
 		TARGET_KIND="volume"
 		;;
