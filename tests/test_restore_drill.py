@@ -25,7 +25,7 @@ class Problems(unittest.TestCase):
     def test_extract_error_missing_files_and_empty_archives_fail(self):
         self.assertEqual(drill.problems_for("x", report(error="extract failed: eof")), ["extract failed: eof"])
         self.assertEqual(drill.problems_for("karakeep_data", report(missing=["db.db"])), ["missing db.db"])
-        self.assertIn("archive is empty", drill.problems_for("x", report(files=0)))
+        self.assertEqual(drill.problems_for("pihole_dnsmasq", report(files=0)), [])  # legitimately empty
 
     def test_sqlite_integrity_failures_are_reported(self):
         sqlite = {"db.db": {"integrity": "database disk image is malformed", "tables": {}}}
@@ -66,6 +66,61 @@ class Helpers(unittest.TestCase):
             self.assertEqual(drill.check_vaultwarden_age(temp), [])
             (vault / "vaultwarden-a-20261201.tar.gz.age").write_bytes(b"not encrypted")
             self.assertIn("not a valid age file", drill.check_vaultwarden_age(temp)[0])
+
+
+class ContainerCheck(unittest.TestCase):
+    """Run the checker that normally runs in the container, against a temp directory."""
+
+    def run_check(self, archive, expect):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as scratch:
+            done = subprocess.run([sys.executable, "-c", drill.CONTAINER_CHECK, str(archive), json.dumps(expect)],
+                                  env=dict(os.environ, SCRATCH=scratch), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def make_archive(self, temp, files):
+        import tarfile
+        archive = Path(temp) / "a.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            for name, path in files.items():
+                tar.add(path, arcname=name)
+        return archive
+
+    def test_a_wal_database_with_leftover_shm_does_not_break_the_check(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as temp:
+            live = Path(temp, "live")
+            live.mkdir()
+            db = sqlite3.connect(live / "auxiliary.db")
+            db.execute("pragma journal_mode=wal")
+            db.execute("create table users(id)")
+            db.execute("insert into users values (1)")
+            db.commit()
+            # Copy while open, so the -wal and -shm files come along as in a live backup.
+            copies = {}
+            for suffix in ("", "-wal", "-shm"):
+                source = live / f"auxiliary.db{suffix}"
+                if source.exists():
+                    target = Path(temp, f"copy{suffix}")
+                    target.write_bytes(source.read_bytes())
+                    copies[f"auxiliary.db{suffix}"] = target
+            db.close()
+            self.assertIn("auxiliary.db-shm", copies)
+            result = self.run_check(self.make_archive(temp, copies), {"files": ["auxiliary.db"]})
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["sqlite"]["auxiliary.db"]["integrity"], "ok")
+        self.assertEqual(result["files"], len(copies))
+
+    def test_an_empty_archive_and_a_garbage_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            empty = self.run_check(self.make_archive(temp, {}), {})
+            self.assertEqual((empty["files"], empty["error"]), (0, None))
+            bad = Path(temp, "bad.tar.gz")
+            bad.write_bytes(b"not a tarball")
+            self.assertIn("extract failed", self.run_check(bad, {})["error"])
 
 
 def completed(returncode=0, stdout="", stderr=""):

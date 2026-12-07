@@ -64,7 +64,7 @@ host) proves the newest backup restores, without touching live data:
   backup (the copy a rebuild would use), else the newest local one. `make restore-drill SOURCE=local`
   or `SOURCE=s3` forces one; `scripts/restore-drill.py --backup DIR` checks a specific directory.
 - Each archive is unpacked into a throwaway container volume (`python:3.13-alpine`, which the status
-  agent already uses) and checked: it extracts, it holds files, every SQLite database passes
+  agent already uses) and checked: it extracts (empty archives pass: some volumes are legitimately empty), every SQLite database passes
   `PRAGMA integrity_check`, and the files that service cannot run without are present
   (`EXPECT` in the script). Vaultwarden must hold at least one user and Pi-hole at least one adlist.
   `env` (the copy of `.env`) must be present and non-empty.

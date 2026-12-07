@@ -9,7 +9,7 @@
 
 Each archive is unpacked into a throwaway container volume (never a live
 volume or path) and checked:
-* it extracts and holds files;
+* it extracts (an empty archive passes: some volumes are legitimately empty);
 * every SQLite database in it passes PRAGMA integrity_check;
 * the files that service cannot run without are present (EXPECT below), plus a
   few row counts that rule out an empty database (Vaultwarden users, Pi-hole adlists);
@@ -61,40 +61,46 @@ EXPECT = {
 # Runs inside CHECK_IMAGE. Argument 1: archive path; 2: JSON expectation.
 CONTAINER_CHECK = r'''
 import glob, json, os, sqlite3, subprocess, sys
+scratch = os.environ.get("SCRATCH", "/scratch")
 archive, expect = sys.argv[1], json.loads(sys.argv[2])
 out = {"files": 0, "bytes": 0, "sqlite": {}, "missing": [], "error": None}
-done = subprocess.run(["tar", "xzf", archive, "-C", "/scratch"], capture_output=True, text=True)
+done = subprocess.run(["tar", "xzf", archive, "-C", scratch], capture_output=True, text=True)
 if done.returncode:
     out["error"] = "extract failed: " + " ".join(done.stderr.split())[-300:]
     print(json.dumps(out)); sys.exit(0)
-for base, _, names in os.walk("/scratch"):
+# List everything before opening any database: SQLite checkpoints a WAL on
+# close and deletes the -wal and -shm files, which must not break the walk.
+databases = []
+for base, _, names in os.walk(scratch):
     for name in names:
         path = os.path.join(base, name)
         if os.path.islink(path):
             continue
-        out["files"] += 1
-        out["bytes"] += os.path.getsize(path)
         try:
+            size = os.path.getsize(path)
             with open(path, "rb") as handle:
                 magic = handle.read(16)
         except OSError:
             continue
-        if magic != b"SQLite format 3\x00":
-            continue
-        rel = os.path.relpath(path, "/scratch")
-        try:
-            db = sqlite3.connect(path)
-            verdict = db.execute("PRAGMA integrity_check").fetchone()[0]
-            tables = {t: None for (t,) in db.execute("select name from sqlite_master where type='table'")}
-            wanted = expect.get("rows", {}).get(rel)
-            if wanted and wanted[0] in tables:
-                tables[wanted[0]] = db.execute('select count(*) from "%s"' % wanted[0]).fetchone()[0]
-            out["sqlite"][rel] = {"integrity": verdict, "tables": tables}
-            db.close()
-        except sqlite3.Error as error:
-            out["sqlite"][rel] = {"integrity": "error: %s" % error, "tables": {}}
+        out["files"] += 1
+        out["bytes"] += size
+        if magic == b"SQLite format 3\x00":
+            databases.append(path)
+for path in databases:
+    rel = os.path.relpath(path, scratch)
+    try:
+        db = sqlite3.connect(path)
+        verdict = db.execute("PRAGMA integrity_check").fetchone()[0]
+        tables = {t: None for (t,) in db.execute("select name from sqlite_master where type='table'")}
+        wanted = expect.get("rows", {}).get(rel)
+        if wanted and wanted[0] in tables:
+            tables[wanted[0]] = db.execute('select count(*) from "%s"' % wanted[0]).fetchone()[0]
+        out["sqlite"][rel] = {"integrity": verdict, "tables": tables}
+        db.close()
+    except sqlite3.Error as error:
+        out["sqlite"][rel] = {"integrity": "error: %s" % error, "tables": {}}
 for pattern in expect.get("files", []):
-    if not glob.glob(os.path.join("/scratch", pattern)):
+    if not glob.glob(os.path.join(scratch, pattern)):
         out["missing"].append(pattern)
 print(json.dumps(out))
 '''
@@ -110,8 +116,6 @@ def problems_for(name, report):
     if report.get("error"):
         return [report["error"]]
     problems = []
-    if report["files"] == 0:
-        problems.append("archive is empty")
     for pattern in report["missing"]:
         problems.append(f"missing {pattern}")
     for path, info in report["sqlite"].items():
@@ -263,7 +267,8 @@ def main(argv):
         size = (report or {}).get("bytes", 0)
         total += size
         status = "ok" if not problems else "FAILED: " + "; ".join(problems)
-        detail = f"{report['files']} files, {size / 1e6:.1f} MB" if report else "no report"
+        detail = (f"{report['files']} files, {size / 1e6:.1f} MB" if report["files"]
+                  else "empty") if report else "no report"
         print(f"  {name:<22} {detail:<28} {status}")
         failures += [f"{name}: {problem}" for problem in problems]
     failures += extra
