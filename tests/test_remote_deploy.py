@@ -10,6 +10,11 @@ class RemoteDeployTests(RemoteHostsFixture):
             ["git", "rev-parse", "refs/centcom/previous-deploy"],
             cwd=self.homes / host / "centcom", text=True).strip()
 
+    def log_lines(self):
+        # The two preflights run concurrently, so their order is not fixed.
+        lines = self.log.read_text().splitlines()
+        return sorted(lines[:2]) + lines[2:]
+
     def deploy(self, **env):
         return subprocess.run(["sh", "scripts/remote-deploy.sh"], cwd=self.work,
                               env=dict(self.env, **env), capture_output=True, text=True)
@@ -24,7 +29,7 @@ class RemoteDeployTests(RemoteHostsFixture):
                                            cwd=self.work, text=True).strip()
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.log.read_text().splitlines(), [
+        self.assertEqual(self.log_lines(), [
             "connect northcom", "connect southcom",
             "connect northcom", "northcom setup-cron.sh", "northcom reload.sh",
             "connect southcom", "southcom setup-cron.sh", "southcom reload.sh",
@@ -125,7 +130,7 @@ class RemoteDeployTests(RemoteHostsFixture):
         self.assertIn("missing keys", result.stderr)
         self.assertIn("VPN_DOMAIN", result.stderr)
         self.assertNotIn("KEEP", result.stderr.split("adds to .env.sample:")[1].splitlines()[0])
-        self.assertEqual(self.log.read_text().splitlines(), [
+        self.assertEqual(self.log_lines(), [
             "connect northcom", "connect southcom",
         ])
 
@@ -149,7 +154,7 @@ class RemoteDeployTests(RemoteHostsFixture):
     def test_backup_runs_on_every_host_before_any_deploy(self):
         result = self.deploy(DEPLOY_BACKUP="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.log.read_text().splitlines(), [
+        self.assertEqual(self.log_lines(), [
             "connect northcom", "connect southcom",
             "connect northcom", "northcom backup.sh",
             "connect southcom", "southcom backup.sh",
@@ -181,7 +186,7 @@ class RemoteDeployTests(RemoteHostsFixture):
         result = self.deploy()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("uncommitted changes", result.stderr)
-        self.assertEqual(self.log.read_text().splitlines(), [
+        self.assertEqual(self.log_lines(), [
             "connect northcom", "connect southcom",
         ])
 
@@ -197,7 +202,7 @@ class RemoteDeployTests(RemoteHostsFixture):
     def test_unreachable_host_prevents_all_deployments(self):
         result = self.deploy(FAIL_HOST="southcom")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.log.read_text().splitlines(), [
+        self.assertEqual(self.log_lines(), [
             "connect northcom", "connect southcom",
         ])
 
@@ -208,7 +213,7 @@ class RemoteDeployTests(RemoteHostsFixture):
         result = self.deploy()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("compose.yaml does not select southcom", result.stderr)
-        self.assertEqual(self.log.read_text().splitlines(), [
+        self.assertEqual(self.log_lines(), [
             "connect northcom", "connect southcom",
         ])
 

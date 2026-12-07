@@ -23,7 +23,7 @@ class RemoteHostsFixture(unittest.TestCase):
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
         (self.work / "scripts").mkdir()
-        for name in ("remote-deploy.sh", "remote-rollback.sh"):
+        for name in ("remote-deploy.sh", "remote-rollback.sh", "ssh-mux.sh"):
             shutil.copy(SCRIPTS / name, self.work / "scripts" / name)
         for name in ("setup-cron.sh", "reload.sh"):
             script = self.work / "scripts" / name

@@ -16,7 +16,9 @@ cd "$(dirname "$SCRIPT_DIR")"
 
 LOG="${DEPLOY_LOG:-${TMPDIR:-/tmp}/centcom-deploy.log}"
 OUT="$(mktemp)"
-trap 'rm -f "$OUT" "$OUT.rc"' EXIT
+PREFLIGHT_DIR="$(mktemp -d)"
+. "$SCRIPT_DIR/ssh-mux.sh"
+trap 'rm -f "$OUT" "$OUT.rc"; rm -rf "$PREFLIGHT_DIR"; ssh_mux_close' EXIT
 : > "$LOG"
 STARTED="$(date +%s)"
 
@@ -94,10 +96,10 @@ connect() {
 	host="$1"
 	shift
 	if [ "$TARGET_HOST" = all ]; then
-		ssh -o BatchMode=yes -o ConnectTimeout=10 \
+		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 \
 			-o "HostName=$host" -o "HostKeyAlias=$host.local" "$host.local" "$@"
 	else
-		ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"
+		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"
 	fi
 }
 
@@ -159,9 +161,21 @@ REMOTE
 }
 
 echo "Deploying $(git log -1 --format='%h %s' "$TARGET_COMMIT") to $(echo $HOSTS | sed 's/ /, /g')"
+# Preflight is read-only, so every host is checked at once; results are then
+# reported in host order and the first failure stops the deploy.
 for host in $HOSTS; do
-	run "preflight $host" preflight "$host"
-	[ "$RUN_STATUS" -eq 0 ] || fail "Preflight on $host"
+	{ rc=0; preflight "$host" > "$PREFLIGHT_DIR/$host.out" 2>&1 || rc=$?; echo "$rc" > "$PREFLIGHT_DIR/$host.rc"; } &
+done
+wait
+for host in $HOSTS; do
+	printf '\n== preflight %s\n' "$host" >> "$LOG"
+	cat "$PREFLIGHT_DIR/$host.out" >> "$LOG"
+	[ -z "${VERBOSE:-}" ] || { echo "== preflight $host"; cat "$PREFLIGHT_DIR/$host.out"; }
+	RUN_STATUS="$(cat "$PREFLIGHT_DIR/$host.rc")"
+	if [ "$RUN_STATUS" -ne 0 ]; then
+		cp "$PREFLIGHT_DIR/$host.out" "$OUT"
+		fail "Preflight on $host"
+	fi
 done
 echo "  preflight  ✓ all hosts ready"
 

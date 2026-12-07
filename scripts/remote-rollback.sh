@@ -18,6 +18,8 @@ TARGET_COMMIT="${3:-}"
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 cd "$(dirname "$SCRIPT_DIR")"
+. "$SCRIPT_DIR/ssh-mux.sh"
+trap ssh_mux_close EXIT
 
 case "$TARGET_BRANCH" in
 	''|*[!a-zA-Z0-9._/-]*|-*)
@@ -59,10 +61,10 @@ connect() {
 	host="$1"
 	shift
 	if [ "$TARGET_HOST" = all ]; then
-		ssh -o BatchMode=yes -o ConnectTimeout=10 \
+		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 \
 			-o "HostName=$host" -o "HostKeyAlias=$host.local" "$host.local" "$@"
 	else
-		ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"
+		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"
 	fi
 }
 
