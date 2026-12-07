@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate dns-records boot-recover refresh-rss freshrss-categories backup backup-vaultwarden backup-infra test dashboard-test dashboard-build
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -43,6 +43,9 @@ check-tailscale-dns: ## Check Tailscale DNS nameservers and override setting via
 
 sync-tailscale-dns: ## Point Tailscale DNS nameservers at the Pi-hole hosts, then the public fallbacks (APPLY=1 to write)
 	python3 scripts/sync-tailscale-dns.py $(if $(APPLY),--apply)
+
+beszel-monitors: ## Add missing Beszel network monitors for services.toml (run on the hub host; DRY_RUN=1 to preview)
+	python3 scripts/sync-beszel-monitors.py $(if $(DRY_RUN),--dry-run)
 
 check-services: ## Check DNS and service URLs without changing the stack
 	python3 scripts/check-services.py

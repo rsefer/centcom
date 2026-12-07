@@ -54,6 +54,8 @@ container = "status-agent:8080"
 #   checks                   "deploy" (make check-services after deploys) and
 #                            "failover" (make check-proxy).
 #   optional                 Skipped by check-proxy unless CHECK_OPTIONAL=1.
+#   monitor                  Set false to keep sync-beszel-monitors.py from creating a
+#                            Beszel network monitor for this service (default true).
 
 [services.ai]
 tailnet = "ai"

@@ -65,7 +65,7 @@ if printf '%s\n' "$services" | grep -Fxq rss; then
 fi
 # Executor initializes its embedded database on start and its own health check
 # allows 120s, so give it longer; /health is 503 until then.
-for service in caddy rss pihole executor; do
+for service in caddy rss pihole executor beszel; do
 	if printf '%s\n' "$services" | grep -Fxq "$service"; then
 		case "$service" in
 			executor) wait_for_service "$service" 180 ;;
@@ -73,6 +73,11 @@ for service in caddy rss pihole executor; do
 		esac
 	fi
 done
+# Add Beszel network monitors for any service that lacks one. Add-only and
+# non-fatal: it skips itself until the hub login is in .env.
+if printf '%s\n' "$services" | grep -Fxq beszel; then
+	python3 scripts/sync-beszel-monitors.py || echo "Warning: Beszel monitor sync failed"
+fi
 # Give new FreshRSS categories the duplicate-title filter. Non-fatal.
 if printf '%s\n' "$services" | grep -Fxq rss; then
 	sh scripts/freshrss-category-defaults.sh || echo "Warning: FreshRSS category defaults failed"

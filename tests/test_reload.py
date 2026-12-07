@@ -15,7 +15,8 @@ class ReloadTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "scripts").mkdir()
-        for name in ("reload.sh", "services.py", "setup-cron.sh", "boot-recover.sh"):
+        for name in ("reload.sh", "services.py", "setup-cron.sh", "boot-recover.sh",
+                     "sync-beszel-monitors.py"):
             shutil.copy(ROOT / "scripts" / name, self.root / "scripts" / name)
         shutil.copy(ROOT / "services.toml", self.root / "services.toml")
         (self.root / "services/caddy/www/src").mkdir(parents=True)
@@ -89,6 +90,17 @@ class ReloadTests(unittest.TestCase):
         self.assertIn("Service 'executor' is ready (healthy)", result.stdout)
         commands = self.log.read_text().splitlines()
         self.assertIn("compose ps -q executor", commands)
+
+    def test_syncs_beszel_monitors_only_where_the_hub_runs(self):
+        self.env["TEST_SERVICES"] = "caddy\nbeszel"
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Beszel monitors skipped", result.stdout)
+        self.assertIn("compose ps -q beszel", self.log.read_text().splitlines())
+        del self.env["TEST_SERVICES"]
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Beszel monitors", result.stdout)
 
     def test_rollback_skips_image_pull(self):
         self.env["RELOAD_SKIP_PULL"] = "1"
