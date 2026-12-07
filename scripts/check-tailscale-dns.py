@@ -107,11 +107,9 @@ def main():
     parser.add_argument("--yes", action="store_true")
     args = parser.parse_args()
     config = policy.settings()
-    known = {}
-    for line in (ROOT / ".env").read_text().splitlines():
-        key, _, value = line.partition("=")
-        if key.startswith("TAILSCALE_IP_") and value.strip():
-            known[value.strip()] = key.removeprefix("TAILSCALE_IP_").lower().replace("_", "-")
+    env = registry.parse_env((ROOT / ".env").read_text())
+    known = {value: key.removeprefix("TAILSCALE_IP_").lower().replace("_", "-")
+             for key, value in env.items() if key.startswith("TAILSCALE_IP_") and value}
 
     base = config.get("TS_API_BASE", "https://api.tailscale.com")
     tailnet = urllib.parse.quote(config.get("TS_TAILNET", "-"), safe="")
@@ -125,7 +123,6 @@ def main():
         return
 
     services = registry.load(ROOT / "services.toml")
-    env = registry.parse_env((ROOT / ".env").read_text())
     pihole_ips = [env[registry.ip_var(h)] for h in registry.pihole_hosts(services) if env.get(registry.ip_var(h))]
     rows, notes, problems = assess(dns, known, pihole_ips, registry.dns_fallbacks(services))
     prefs = dns.get("preferences", {})
