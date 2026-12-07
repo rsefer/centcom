@@ -63,9 +63,14 @@ fi
 if printf '%s\n' "$services" | grep -Fxq rss; then
 	sh scripts/install-freshrss-extensions.sh || echo "Warning: FreshRSS extension install failed"
 fi
-for service in caddy rss pihole; do
+# Executor initializes its embedded database on start and its own health check
+# allows 120s, so give it longer; /health is 503 until then.
+for service in caddy rss pihole executor; do
 	if printf '%s\n' "$services" | grep -Fxq "$service"; then
-		wait_for_service "$service" 90
+		case "$service" in
+			executor) wait_for_service "$service" 180 ;;
+			*) wait_for_service "$service" 90 ;;
+		esac
 	fi
 done
 # Give new FreshRSS categories the duplicate-title filter. Non-fatal.

@@ -39,8 +39,8 @@ class ReloadTests(unittest.TestCase):
                 'fi\n'
                 'printf "%s\\n" "$*" >> "$TEST_LOG"\n'
                 'case "$*" in\n'
-                '  "compose config --services") printf "caddy\\n";;\n'
-                '  "compose ps -q caddy") printf "caddy-id\\n";;\n'
+                '  "compose config --services") printf "%b\\n" "${TEST_SERVICES:-caddy}";;\n'
+                '  "compose ps -q "*) printf "service-id\\n";;\n'
                 '  inspect*) printf "healthy\\n";;\n'
                 'esac\n'
             ),
@@ -81,6 +81,14 @@ class ReloadTests(unittest.TestCase):
         routes = (self.root / "services/caddy/generated/routes.caddy").read_text()
         self.assertIn("gym.{$VPN_DOMAIN}", routes)
         self.assertNotIn("gym-mcp", routes)
+
+    def test_waits_for_executor_to_be_healthy_before_finishing(self):
+        self.env["TEST_SERVICES"] = "caddy\nexecutor"
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Service 'executor' is ready (healthy)", result.stdout)
+        commands = self.log.read_text().splitlines()
+        self.assertIn("compose ps -q executor", commands)
 
     def test_rollback_skips_image_pull(self):
         self.env["RELOAD_SKIP_PULL"] = "1"
