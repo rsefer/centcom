@@ -1,3 +1,4 @@
+# shellcheck shell=sh disable=SC2034
 # Sourced by remote-deploy.sh and remote-rollback.sh (not run directly).
 #
 # Shares one SSH connection per host across a run's steps, so each step skips the

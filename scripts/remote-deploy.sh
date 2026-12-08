@@ -21,6 +21,7 @@ cd "$(dirname "$SCRIPT_DIR")"
 LOG="${DEPLOY_LOG:-${TMPDIR:-/tmp}/centcom-deploy.log}"
 OUT="$(mktemp)"
 PREFLIGHT_DIR="$(mktemp -d)"
+# shellcheck source=ssh-mux.sh
 . "$SCRIPT_DIR/ssh-mux.sh"
 trap 'rm -f "$OUT" "$OUT.rc"; rm -rf "$PREFLIGHT_DIR"; ssh_mux_close' EXIT
 : > "$LOG"

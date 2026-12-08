@@ -18,6 +18,7 @@ TARGET_COMMIT="${3:-}"
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 cd "$(dirname "$SCRIPT_DIR")"
+# shellcheck source=ssh-mux.sh
 . "$SCRIPT_DIR/ssh-mux.sh"
 trap ssh_mux_close EXIT
 

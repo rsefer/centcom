@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# The cron commands keep a literal ~ so each user's crontab expands it.
+# shellcheck disable=SC2088
+
 CRON_SCHEDULE="*/3 * * * *"
 CRON_COMMAND="~/centcom/services/freshrss/refresh-rss.sh"
 CRON_JOB="$CRON_SCHEDULE $CRON_COMMAND"

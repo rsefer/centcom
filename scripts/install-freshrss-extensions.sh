@@ -96,7 +96,7 @@ if [ "$failed" = 0 ]; then
 		name="$(basename "$dir")"
 		case "$wanted" in *" $name "*) continue ;; esac
 		echo "Removing FreshRSS extension $name (no longer in the manifest)"
-		rm -rf "$DEST/$name"
+		rm -rf "${DEST:?}/$name"
 	done
 fi
 
