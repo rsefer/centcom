@@ -1,6 +1,6 @@
 # Applications
 
-Notes for individual applications.
+Notes for individual applications. To add a new one, follow [Adding an application](registry.md#adding-an-application).
 
 ## Vaultwarden
 
