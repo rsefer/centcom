@@ -29,8 +29,10 @@ services:
     # The image defines its own HEALTHCHECK (120s start period for the slow
     # first boot on a Pi); /health returns 503 until the database is ready.
     # start_interval makes Docker poll it every 2s during that window instead of
-    # waiting a full 30s interval for the first result.
+    # waiting a full 30s interval for the first result. Docker rejects
+    # start_interval without start_period, so repeat the image's 120s.
     healthcheck:
+      start_period: 120s
       start_interval: 2s
 
 volumes:

@@ -57,7 +57,10 @@ class ComposeConfigTests(unittest.TestCase):
             for name in waited:
                 if name in services:
                     with self.subTest(host=host, service=name):
-                        self.assertIn("start_interval", services[name].get("healthcheck", {}))
+                        healthcheck = services[name].get("healthcheck", {})
+                        self.assertIn("start_interval", healthcheck)
+                        # Docker refuses to create the container without it.
+                        self.assertIn("start_period", healthcheck)
 
     def test_shared_defaults_preserve_network_modes_without_adding_services(self):
         for host in ("single", "northcom", "southcom", "eastcom"):
