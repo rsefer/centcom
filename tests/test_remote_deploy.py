@@ -32,6 +32,7 @@ class RemoteDeployTests(RemoteHostsFixture):
         self.assertEqual(self.log_lines(), [
             "connect northcom", "connect southcom",
             "connect northcom", "northcom setup-cron.sh", "northcom reload.sh",
+            "connect northcom", "northcom check-services.py",
             "connect southcom", "southcom setup-cron.sh", "southcom reload.sh",
             "connect southcom", "southcom check-services.py",
         ])
@@ -159,6 +160,7 @@ class RemoteDeployTests(RemoteHostsFixture):
             "connect northcom", "northcom backup.sh",
             "connect southcom", "southcom backup.sh",
             "connect northcom", "northcom setup-cron.sh", "northcom reload.sh",
+            "connect northcom", "northcom check-services.py",
             "connect southcom", "southcom setup-cron.sh", "southcom reload.sh",
             "connect southcom", "southcom check-services.py",
         ])
@@ -179,7 +181,44 @@ class RemoteDeployTests(RemoteHostsFixture):
     def test_failed_service_check_fails_deployment(self):
         result = self.deploy(CHECK_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("southcom check-services.py", self.log.read_text())
+        self.assertIn("northcom check-services.py", self.log.read_text())
+
+    def test_failed_check_after_a_host_stops_before_the_next_host(self):
+        first = self.head("southcom")
+        second = self.publish("second")
+        result = self.deploy(CHECK_FAIL_HOST="northcom")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Service checks from northcom failed", result.stderr)
+        self.assertIn("remaining hosts were not deployed", result.stderr)
+        self.assertEqual(self.head("northcom"), second)
+        self.assertEqual(self.head("southcom"), first)
+        self.assertNotIn("southcom reload.sh", self.log.read_text())
+
+    def test_standby_proxy_deploys_first_then_services_toml_order(self):
+        self.publish_file("services.toml",
+                          'hosts = ["northcom", "southcom"]\n[proxy]\n'
+                          'primary = "northcom"\nstandby = "southcom"\n')
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reloads = [line for line in self.log.read_text().splitlines() if "reload.sh" in line]
+        self.assertEqual(reloads, ["southcom reload.sh", "northcom reload.sh"])
+        self.assertLess(result.stdout.index("southcom"), result.stdout.index("northcom"))
+
+    def test_hosts_missing_from_services_toml_still_deploy_alphabetically(self):
+        self.publish_file("services.toml", "not valid toml [[[\n")
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reloads = [line for line in self.log.read_text().splitlines() if "reload.sh" in line]
+        self.assertEqual(reloads, ["northcom reload.sh", "southcom reload.sh"])
+
+    def test_log_records_how_long_each_step_took(self):
+        log = self.work / "deploy.log"
+        result = self.deploy(DEPLOY_LOG=str(log))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = log.read_text()
+        for step in ("deploy northcom", "check services from northcom", "deploy southcom"):
+            self.assertRegex(text, rf"-- {step}: \d+s")
+        self.assertRegex(text, r"-- preflight, all hosts in parallel: \d+s")
 
     def test_dirty_host_prevents_all_deployments(self):
         (self.homes / "southcom" / "centcom" / "unexpected.txt").write_text("local")

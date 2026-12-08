@@ -10,20 +10,25 @@ checks every host before changing any, and deploys the same commit to each.
 It requires Tailscale DNS, SSH access configured for `<host>.local`, a clean
 working tree and active cron on each Pi, and a fast-forwardable `main` branch.
 Local uncommitted changes are not deployed, and local commits not yet pushed
-cause deployment to stop. If a host fails during deployment after preflight,
-earlier hosts may already be updated; fix the problem and run it again.
-`make deploy` prints one line per step (preflight, each host with the commit it
-moved from and to, and the final checks) and surfaces any `Warning:` a host
-reports. The full output of every step goes to `${TMPDIR:-/tmp}/centcom-deploy.log`
-(`DEPLOY_LOG=path` changes it; each run replaces it). A failing step prints the end
-of its own output and the log path. `VERBOSE=1 make deploy` streams everything.
-`make deploy HOST=northcom.local` targets one SSH host; `BRANCH=name` selects
+cause deployment to stop. The preflight checks all hosts at once and stops before
+any change if one fails.
+
+Hosts then deploy one at a time: the standby proxy first, then the rest in
+`services.toml` order (hosts it does not list follow alphabetically). After each
+host, the DNS and HTTPS service checks run from that host before the next one is
+touched, so a release that breaks something stops after a single host. A failure
+leaves the hosts already updated as they are; fix the problem and run it again. The
+check needs Python 3 and outbound tailnet access on each host, and HTTP redirects
+and authentication challenges count as reachable, not proof of application health.
+
+`make deploy` prints one line per step (preflight, then each host with the commit it
+moved from and to and its check result) and surfaces any `Warning:` a host
+reports. The full output of every step, with how long each took, goes to
+`${TMPDIR:-/tmp}/centcom-deploy.log` (`DEPLOY_LOG=path` changes it; each run
+replaces it). A failing step prints the end of its own output and the log path.
+`VERBOSE=1 make deploy` streams everything. Runs reuse one SSH connection per
+host. `make deploy HOST=northcom.local` targets one SSH host; `BRANCH=name` selects
 another published branch.
-After deploying, the last selected host checks both configured Pi-hole
-resolvers and the HTTPS dashboard and service URLs. Python 3 and outbound
-tailnet access are required on that host. A failed check fails the deployment
-command but does not roll back hosts already updated. HTTP redirects and
-authentication challenges count as reachable, not proof of application health.
 Run `make check-services` on a configured host to repeat the checks.
 
 `make check-hosts` reports drift without changing anything. It connects to

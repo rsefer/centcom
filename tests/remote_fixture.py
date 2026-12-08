@@ -38,7 +38,8 @@ class RemoteHostsFixture(unittest.TestCase):
             "import os\n"
             "with open(os.environ['TEST_LOG'], 'a') as log:\n"
             "    log.write(os.environ['TEST_HOST'] + ' check-services.py\\n')\n"
-            "raise SystemExit(int(os.environ.get('CHECK_FAIL', '0')))\n"
+            "failed = os.environ.get('CHECK_FAIL') or os.environ['TEST_HOST'] == os.environ.get('CHECK_FAIL_HOST')\n"
+            "raise SystemExit(1 if failed else 0)\n"
         )
         for host in ("northcom", "southcom"):
             (self.work / f"docker-compose.{host}.yml").write_text("services: {}\n")

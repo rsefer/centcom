@@ -10,6 +10,10 @@ TARGET_BRANCH="${2:-main}"
 # Prints one line per step. The full output of every step goes to
 # $DEPLOY_LOG (default: ${TMPDIR:-/tmp}/centcom-deploy.log, replaced on each run),
 # and a failing step prints the end of its output. VERBOSE=1 streams everything.
+# The log also records how long each step took.
+#
+# Hosts deploy one at a time, the standby proxy first and the rest in services.toml
+# order, and the service checks run after each host so a bad deploy stops there.
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 cd "$(dirname "$SCRIPT_DIR")"
@@ -28,6 +32,7 @@ run() {
 	label="$1"
 	shift
 	printf '\n== %s\n' "$label" >> "$LOG"
+	run_start="$(date +%s)"
 	if [ -n "${VERBOSE:-}" ]; then
 		echo "== $label"
 		{ rc=0; "$@" || rc=$?; echo "$rc" > "$OUT.rc"; } 2>&1 | tee "$OUT"
@@ -35,6 +40,7 @@ run() {
 		{ rc=0; "$@" || rc=$?; echo "$rc" > "$OUT.rc"; } > "$OUT" 2>&1
 	fi
 	cat "$OUT" >> "$LOG"
+	printf -- '-- %s: %s\n' "$label" "$(elapsed "$run_start")" >> "$LOG"
 	RUN_STATUS="$(cat "$OUT.rc")"
 }
 
@@ -43,6 +49,7 @@ run() {
 fail() {
 	printf '\n✗ %s failed\n' "$1" >&2
 	[ -n "${VERBOSE:-}" ] || grep -v '^centcom-deployed ' "$OUT" | tail -n 40 >&2
+	[ -z "${FAIL_NOTE:-}" ] || echo "$FAIL_NOTE" >&2
 	echo "Full output: $LOG" >&2
 	exit "$RUN_STATUS"
 }
@@ -82,6 +89,20 @@ if [ "$TARGET_HOST" = all ]; then
 		echo "No host Compose files found in the published commit." >&2
 		exit 1
 	fi
+	# Deploy the standby proxy first, then the rest in services.toml order, so the
+	# primary keeps serving while the first host proves the release. Hosts that
+	# services.toml does not list follow, alphabetically.
+	ordered="$(git show "$TARGET_COMMIT:services.toml" 2>/dev/null | python3 -c '
+import sys, tomllib
+found = sys.argv[1:]
+try:
+    config = tomllib.loads(sys.stdin.read())
+    wanted = [config["proxy"]["standby"], *config["hosts"]]
+except (KeyError, tomllib.TOMLDecodeError):
+    wanted = []
+ordered = [host for host in dict.fromkeys(wanted) if host in found]
+print(*ordered, *[host for host in found if host not in ordered])
+' $HOSTS)" && [ -n "$ordered" ] && HOSTS="$ordered"
 else
 	case "$TARGET_HOST" in
 		''|*[!a-zA-Z0-9.-]*|-*)
@@ -163,10 +184,12 @@ REMOTE
 echo "Deploying $(git log -1 --format='%h %s' "$TARGET_COMMIT") to $(echo $HOSTS | sed 's/ /, /g')"
 # Preflight is read-only, so every host is checked at once; results are then
 # reported in host order and the first failure stops the deploy.
+preflight_start="$(date +%s)"
 for host in $HOSTS; do
 	{ rc=0; preflight "$host" > "$PREFLIGHT_DIR/$host.out" 2>&1 || rc=$?; echo "$rc" > "$PREFLIGHT_DIR/$host.rc"; } &
 done
 wait
+printf '\n-- preflight, all hosts in parallel: %s\n' "$(elapsed "$preflight_start")" >> "$LOG"
 for host in $HOSTS; do
 	printf '\n== preflight %s\n' "$host" >> "$LOG"
 	cat "$PREFLIGHT_DIR/$host.out" >> "$LOG"
@@ -220,6 +243,16 @@ deploy_host() {
 REMOTE
 }
 
+check_services() {
+	connect "$1" sh -s <<'REMOTE'
+	set -eu
+	cd ~/centcom
+	python3 scripts/check-services.py
+REMOTE
+}
+
+# Each host is deployed and then checked from that host before the next one is
+# touched, so a release that breaks something stops after a single host.
 for host in $HOSTS; do
 	printf '  %-10s ' "$host"
 	step_start="$(date +%s)"
@@ -233,28 +266,18 @@ for host in $HOSTS; do
 	else
 		note="$before → $after"
 	fi
-	echo "✓ $note ($(elapsed "$step_start"))"
 	# Warnings do not fail a deploy but should not be buried in the log.
-	grep -i '^warning:' "$OUT" | sed 's/^/             ! /' || true
+	warnings="$(grep -i '^warning:' "$OUT" | sed 's/^/             ! /' || true)"
+	deploy_time="$(elapsed "$step_start")"
+	check_start="$(date +%s)"
+	run "check services from $host" check_services "$host"
+	if [ "$RUN_STATUS" -ne 0 ]; then
+		echo "✓ $note ($deploy_time)"
+		FAIL_NOTE="Checks failed after deploying $host; the remaining hosts were not deployed."
+		fail "Service checks from $host"
+	fi
+	echo "✓ $note ($deploy_time), checks ✓ $(grep -c '^https://' "$OUT") URLs ($(elapsed "$check_start"))"
+	[ -z "$warnings" ] || echo "$warnings"
 done
 
-check_services() {
-	connect "$host" sh -s <<'REMOTE'
-	set -eu
-	cd ~/centcom
-	python3 scripts/check-services.py
-REMOTE
-}
-
-printf '  %-10s ' "checks"
-run "check services from $host" check_services
-if [ "$RUN_STATUS" -ne 0 ]; then
-	if [ -z "${VERBOSE:-}" ]; then
-		echo
-		cat "$OUT" >&2
-	fi
-	echo "Full output: $LOG" >&2
-	exit "$RUN_STATUS"
-fi
-echo "✓ DNS and $(grep -c '^https://' "$OUT") service URLs reachable (from $host)"
 echo "Deployed in $(elapsed "$STARTED"). Full output: $LOG"
