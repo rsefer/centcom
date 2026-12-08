@@ -10,6 +10,11 @@
 #   BACKUP_RETENTION  Days to retain local backups (default: 100)
 #   BACKUP_S3_BUCKET  S3 bucket name; S3 sync is skipped when unset
 #   BACKUP_S3_PREFIX  Key prefix inside the bucket (default: centcom)
+#   BACKUP_REPLICA_HOST  SSH target (e.g. northcom.local) that also receives each
+#                        backup, so a copy survives losing this host's disk; copying
+#                        is skipped when unset. Needs key-based SSH from this host.
+#   BACKUP_REPLICA_DIR   Directory on that host (default: centcom-backups-replica/<this
+#                        host>, relative to its home); retention matches BACKUP_RETENTION
 #
 # A failed backup emails DNS_ALERT_TO (see scripts/alerts.py), and a successful
 # one records the time in $BACKUP_ROOT/.last-success for scripts/alert-watch.py.
@@ -31,6 +36,8 @@ if [ -f .env ]; then
 	BACKUP_RETENTION="${BACKUP_RETENTION:-$(env_get BACKUP_RETENTION)}"
 	BACKUP_S3_BUCKET="${BACKUP_S3_BUCKET:-$(env_get BACKUP_S3_BUCKET)}"
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-$(env_get BACKUP_S3_PREFIX)}"
+	BACKUP_REPLICA_HOST="${BACKUP_REPLICA_HOST:-$(env_get BACKUP_REPLICA_HOST)}"
+	BACKUP_REPLICA_DIR="${BACKUP_REPLICA_DIR:-$(env_get BACKUP_REPLICA_DIR)}"
 fi
 
 # Alerting must never change the backup's own result.
@@ -327,6 +334,38 @@ if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
 	fi
 else
 	echo "BACKUP_S3_BUCKET is not set; skipping S3 sync"
+fi
+
+# Copy the new backup to another host so one dead disk does not take the backups
+# with it. A tar stream over SSH needs nothing but sh and tar on the other end; the
+# copy lands in a staging directory and is moved into place only when complete.
+if [ -n "${BACKUP_REPLICA_HOST:-}" ]; then
+	replica_dir="${BACKUP_REPLICA_DIR:-centcom-backups-replica/$(hostname -s)}"
+	case "$BACKUP_REPLICA_HOST$replica_dir" in
+		*[!a-zA-Z0-9._@/-]*)
+			echo "✗ BACKUP_REPLICA_HOST and BACKUP_REPLICA_DIR may only contain letters, digits and ._@/-" >&2
+			failures="$failures replica"
+			replica_dir=""
+			;;
+	esac
+	case "$BACKUP_REPLICA_HOST" in
+		-*) echo "✗ BACKUP_REPLICA_HOST must not start with -" >&2; failures="$failures replica"; replica_dir="" ;;
+	esac
+	if [ -n "$replica_dir" ]; then
+		case "$replica_dir" in
+			/*) replica_base="$replica_dir" ;;
+			*) replica_base="\$HOME/$replica_dir" ;;
+		esac
+		echo "Copying to $BACKUP_REPLICA_HOST:$replica_dir/$TIMESTAMP/"
+		if ! tar -C "$BACKUP_ROOT" -cf - "$TIMESTAMP" | ssh -o BatchMode=yes -o ConnectTimeout=10 \
+			"$BACKUP_REPLICA_HOST" "set -eu; d=\"$replica_base\"; mkdir -p \"\$d\"; chmod 700 \"\$d\"; \
+rm -rf \"\$d/.incoming\"; mkdir \"\$d/.incoming\"; tar -C \"\$d/.incoming\" -xf -; \
+rm -rf \"\$d/$TIMESTAMP\"; mv \"\$d/.incoming/$TIMESTAMP\" \"\$d/$TIMESTAMP\"; rmdir \"\$d/.incoming\"; \
+find \"\$d\" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*-[0-9]*' -mtime +$((BACKUP_RETENTION - 1)) -exec rm -rf -- {} +"; then
+			echo "✗ Copy to $BACKUP_REPLICA_HOST failed" >&2
+			failures="$failures replica"
+		fi
+	fi
 fi
 
 if [ -n "$failures" ]; then
