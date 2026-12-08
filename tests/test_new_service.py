@@ -39,7 +39,9 @@ class NewServiceTests(unittest.TestCase):
     def test_a_scaffolded_app_passes_the_registry_and_backup_tests(self):
         result = self.scaffold()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.run_repo_tests("test_services.py", "test_backup_coverage.py", "test_backup_registry.py")
+        self.assertIn("tests/test_host_files.py", result.stdout)
+        self.run_repo_tests("test_services.py", "test_backup_coverage.py", "test_backup_registry.py",
+                            "test_host_files.py")
 
     def test_the_registry_entry_has_the_next_free_port_and_a_backup(self):
         before = tomllib.loads((self.root / "services.toml").read_text())
@@ -75,7 +77,7 @@ class NewServiceTests(unittest.TestCase):
         self.assertNotIn("backup", service)
         self.assertNotIn("volumes:", (self.root / "services/notes/compose.yaml").read_text())
         self.assertNotIn("notes_data", (self.root / "docker-compose.southcom.yml").read_text())
-        self.run_repo_tests("test_services.py", "test_backup_coverage.py")
+        self.run_repo_tests("test_services.py", "test_backup_coverage.py", "test_host_files.py")
 
     def test_dry_run_writes_nothing(self):
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}

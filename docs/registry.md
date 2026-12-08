@@ -99,19 +99,23 @@ that is already used, and writes nothing unless every change can be made. It cre
 
 What is left is the part only you can know, each marked `TODO`:
 
-1. **A health check** in the compose file. Self-heal restarts only containers that
+1. **Any other containers** the app needs, such as a database or worker: define each in
+   `services/<name>/compose.yaml` and add it to `docker-compose.<host>.yml` the same way,
+   with its volumes. The scaffold writes only the main one, and
+   `tests/test_host_files.py` fails until the rest are on every host that runs the app.
+2. **A health check** in the compose file. Self-heal restarts only containers that
    report unhealthy, so an app without one is never restarted. Use a command the image
    really has: a wrong one restarts the container forever. The scaffold leaves an example
    commented out.
-2. **Secrets and settings.** Add environment to the compose file; list each secret in
+3. **Secrets and settings.** Add environment to the compose file; list each secret in
    `.env.sample`, with `${VAR:?message}` in the compose file for any the service cannot
    start without. `.env` is backed up, but keep a copy of anything you cannot regenerate
    off the host too.
-3. **The backup table**, described below: what the restore drill must find, and what to
+4. **The backup table**, described below: what the restore drill must find, and what to
    exclude.
-4. **The icon** in `services/caddy/www/public/images/` (a test fails if it is missing)
+5. **The icon** in `services/caddy/www/public/images/` (a test fails if it is missing)
    and the stub in `docs/applications.md`.
-5. **Verify.** `make generate` and `make test`, then `make deploy` and
+6. **Verify.** `make generate` and `make test`, then `make deploy` and
    `make check-services`. `make backup` followed by `make restore-drill` on the host
    proves the new archive restores.
 
@@ -151,6 +155,12 @@ that only when a plain archive will not do: write the `archive_mount` block ther
 the volume to the bespoke list in `restore.sh`, and its checks to `EXPECT` in
 `restore-drill.py`. A volume that holds only derived or regenerable data goes in
 `EXEMPT` in `tests/test_backup_coverage.py` with a reason instead.
+
+`tests/test_host_files.py` keeps the hand-written Compose files in step with the
+registry. It fails when `compose.single.yml` omits a `services/*/compose.yaml`, when a
+host runs a registry service the registry places elsewhere, when an app's other
+containers are missing from a host that runs it, when a defined service runs on no
+host, and when a host does not declare a volume its services mount.
 
 `tests/test_backup_coverage.py` fails when a named volume is neither backed up nor
 exempt, when a bespoke backup has no `restore.sh` case, when the registry and

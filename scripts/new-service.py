@@ -224,6 +224,9 @@ def main(argv):
             f"Replace the placeholder icon at {icon.relative_to(root)}.",
             "Fill in the TODOs in docs/applications.md"
             + (" and add the app to the host table in docs/hosts.md." if hosts_doc_missed else "."),
+            f"If {args.name} needs more containers (a database, a worker), define each in "
+            f"services/{args.name}/compose.yaml and add it to docker-compose.{args.host}.yml the same way "
+            "(plus its volumes there). tests/test_host_files.py fails until you do.",
             "Run `make generate && make test`, then `make deploy`."]
     if args.data:
         todo.insert(1, "Set expect_files (and expect_rows for SQLite) under backup in services.toml "
