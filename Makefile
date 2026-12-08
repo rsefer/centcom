@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -61,6 +61,9 @@ policy-apply: ## Replace the live Tailscale policy with tailscale/policy.hujson 
 
 generate: ## Regenerate routes, Compose bindings, environment files and dashboard services
 	python3 scripts/services.py generate
+
+new-service: ## Scaffold an application: make new-service NAME=notes IMAGE=ghcr.io/org/notes:1.2.3 HOST=southcom PORT=3000 [TITLE=Notes] [GROUP=tools] [DATA=/data] [STATELESS=1] [DRY_RUN=1]
+	python3 scripts/new-service.py "$(NAME)" --image "$(IMAGE)" --host "$(HOST)" --port "$(PORT)" $(if $(TITLE),--title "$(TITLE)") $(if $(GROUP),--group "$(GROUP)") $(if $(DATA),--data "$(DATA)") $(if $(STATELESS),--stateless) $(if $(DRY_RUN),--dry-run)
 
 dns-records: ## Print the proxy DNS records: make dns-records [PROXY=primary|standby] [BATCH=1]
 	python3 scripts/services.py dns $(or $(PROXY),primary) $(if $(BATCH),--change-batch)

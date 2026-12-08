@@ -69,52 +69,90 @@ recreates Caddy and the status agent so they load changed files.
 
 ## Adding an application
 
-An application touches several files that nothing generates. The compose side is
-checked by tests; the backup side is checked only for volumes (below), so work
-through the whole list. Examples are Vaultwarden (one container, one SQLite
-volume) and Karakeep (several containers, derived data).
+Choose first. Prefer a service with an arm64 image, SQLite or a single container, a
+pinned version tag, and state in one volume. Check the host's headroom in Beszel. An
+app that runs on another machine on the tailnet needs only a registry entry with
+`tailnet = "<machine>"` instead of `container`: it gets a card, DNS and a Beszel
+monitor, but no backup, restore drill or self-heal from this repo.
 
-1. **Choose a host and a port.** Prefer a service with an arm64 image, SQLite or
-   a single container, a pinned version tag, and state in one volume. Check the
-   host's headroom in Beszel first. Published ports run 18081 to 18090, so the
-   next free one is 18091. An app that runs on another machine on the tailnet
-   skips steps 2 to 5 and 7: set `tailnet = "<machine>"` in the registry instead
-   of `container`. It then gets a card, DNS and a Beszel monitor, but no backup,
-   restore drill or self-heal from this repo.
-2. **`services/<app>/compose.yaml`.** Extend `networked-service`, pin the image,
-   set `container_name`, add a health check (self-heal restarts only containers
-   that report unhealthy), and declare the app's own `volumes:` and the external
-   `caddy_net`.
-3. **`services.toml`.** Add the service: `title`, `icon`, `dashboard`, `container`,
-   `placement` with its port, and `checks`. Put the icon in
-   `services/caddy/www/public/images/`; a test fails if it is missing. Routes,
-   upstreams, port bindings, the dashboard card and Beszel monitor all come from
-   this entry.
-4. **Host Compose file.** In each `docker-compose.<host>.yml` that runs it, extend
-   `services/caddy/generated/<host>.compose.yaml` for the service that publishes
-   a port and `services/<app>/compose.yaml` for the rest, and repeat its volumes
-   under that file's top-level `volumes:` (`extends` does not import them).
-5. **`compose.single.yml`.** Add the `services/<app>/compose.yaml` include.
-6. **Backups.** The test below fails until this is done.
-   - `scripts/backup.sh`: an `archive_mount <volume> centcom_<volume>` inside an
-     `if has_service <service>` block, preceded by `stop_service <service>` and
-     followed by `restart_services` when the data is a database that needs a
-     consistent copy.
-   - `scripts/restore.sh`: add the volume to the named-volume `case` list.
-   - `scripts/restore-drill.py`: add what the archive must contain to `EXPECT`.
-   - `docs/backups.md`: add it to the Included list, and note anything excluded.
-   - A volume that holds only derived or regenerable data goes in `EXEMPT` in
-     `tests/test_backup_coverage.py` with a reason instead.
-7. **Secrets.** Add each variable to `.env.sample`. Use `${VAR:?message}` in the
-   Compose file for any the service cannot start without. `.env` is backed up, so
-   a secret you cannot regenerate is covered, but keep a copy off the host too.
-8. **Docs.** Add a section to [Applications](applications.md) and a row to the
-   host table in [Hosts](hosts.md).
-9. **Verify.** `make generate`, `make test` and `make dashboard-test`, then
-   `make deploy` and `make check-services`. `make backup` followed by
-   `make restore-drill` on the host proves the new archive restores.
+Then scaffold it:
 
-`tests/test_backup_coverage.py` reads the Compose files, `backup.sh` and
-`restore.sh` and fails when a named volume is neither archived nor exempt, when an
-archived volume has no `restore.sh` case, or when an exemption names a volume
-that no longer exists.
+```sh
+make new-service NAME=notes IMAGE=ghcr.io/org/notes:1.2.3 HOST=southcom PORT=3000
+```
+
+`NAME` is the subdomain, registry key and container name; `PORT` is the port the
+container listens on. Optional: `TITLE`, `GROUP` (`tools`, `home` or `system`), `DATA`
+(where the image keeps its data, default `/data`), `STATELESS=1` for no volume and no
+backup, `DRY_RUN=1` to list the files without writing. It refuses an image without a
+version tag or with a floating one (`latest`, `release`), an unknown host, and a name
+that is already used, and writes nothing unless every change can be made. It creates:
+
+- `services/<name>/compose.yaml`: the container on `networked-service`, a `<name>_data`
+  volume, and `caddy_net`. Extend it with environment and settings.
+- the `services.toml` entry, with the next free published port (the highest in use plus
+  one) and, for an app with data, its `backup` table.
+- the service and its volume in `docker-compose.<host>.yml` (`extends` does not import
+  volumes, so each host file declares them), and the include in `compose.single.yml`.
+- a placeholder icon, a stub in [Applications](applications.md) and the host's row in
+  [Hosts](hosts.md).
+
+What is left is the part only you can know, each marked `TODO`:
+
+1. **A health check** in the compose file. Self-heal restarts only containers that
+   report unhealthy, so an app without one is never restarted. Use a command the image
+   really has: a wrong one restarts the container forever. The scaffold leaves an example
+   commented out.
+2. **Secrets and settings.** Add environment to the compose file; list each secret in
+   `.env.sample`, with `${VAR:?message}` in the compose file for any the service cannot
+   start without. `.env` is backed up, but keep a copy of anything you cannot regenerate
+   off the host too.
+3. **The backup table**, described below: what the restore drill must find, and what to
+   exclude.
+4. **The icon** in `services/caddy/www/public/images/` (a test fails if it is missing)
+   and the stub in `docs/applications.md`.
+5. **Verify.** `make generate` and `make test`, then `make deploy` and
+   `make check-services`. `make backup` followed by `make restore-drill` on the host
+   proves the new archive restores.
+
+### The backup table
+
+An application's data is backed up by a `backup` table on its registry entry, not by
+code in `scripts/backup.sh`:
+
+```toml
+[services.keep.backup]
+services = ["karakeep"]          # Compose services that own the data
+[[services.keep.backup.volumes]]
+name = "karakeep_data"           # the volume, without the centcom_ prefix
+exclude = ["./queue.db"]         # tar patterns for what to leave out
+expect_files = ["db.db"]         # globs the restore drill must find in the archive
+```
+
+- `services` lists the Compose services that use the data. The backup runs only on a host
+  that runs the first one, so a typo there skips the backup without any error; a test
+  checks that every name is defined in a `services/*/compose.yaml`.
+- `stop` (default `true`) stops those services while the volume is archived, then
+  starts them. It is needed for a SQLite or Postgres volume, which must be copied
+  consistently. Set `stop = false` only for data that is safe to copy while running.
+- `expect_rows = { "db.sqlite3" = ["users", 1] }` also requires at least that many rows
+  in a table, which catches an archive of an empty database.
+- Exclude patterns may use only letters, digits and `_ . / * -`, because they reach
+  `tar` through the shell.
+
+`backup.sh` reads these tables through `scripts/services.py backups`, `restore.sh`
+accepts each volume, and `restore-drill.py` takes its checks from the same place, so
+one entry covers all three. If the registry cannot be read, the backup fails and emails
+instead of quietly skipping applications.
+
+Pi-hole, Beszel, FreshRSS, GoLink and Caddy need more than an archive (a database
+export, pruned metrics, OPML), so their code stays in `backup.sh`. Add a backup like
+that only when a plain archive will not do: write the `archive_mount` block there, add
+the volume to the bespoke list in `restore.sh`, and its checks to `EXPECT` in
+`restore-drill.py`. A volume that holds only derived or regenerable data goes in
+`EXEMPT` in `tests/test_backup_coverage.py` with a reason instead.
+
+`tests/test_backup_coverage.py` fails when a named volume is neither backed up nor
+exempt, when a bespoke backup has no `restore.sh` case, when the registry and
+`backup.sh` both back up the same volume, or when an exemption names a volume that no
+longer exists.
