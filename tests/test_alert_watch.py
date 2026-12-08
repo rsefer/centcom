@@ -138,6 +138,80 @@ class VaultwardenRow(unittest.TestCase):
         self.assertIn("No successful Vaultwarden backup", row["detail"])
 
 
+class OffsiteRow(unittest.TestCase):
+    ENV = {"BACKUP_S3_BUCKET": "bucket", "BACKUP_S3_PREFIX": "pre"}
+
+    def name(self, hours_ago):
+        moment = datetime.datetime.fromtimestamp(NOW - hours_ago * HOUR).astimezone()
+        return moment.strftime("%Y%m%d-%H%M%S")
+
+    def row(self, lister, state=None, env=None, now=NOW):
+        return watch.offsite_row(self.ENV if env is None else env,
+                                 {} if state is None else state, now, "southcom", lister)
+
+    def test_not_checked_without_a_bucket(self):
+        self.assertIsNone(self.row(lambda *a: self.fail("listed"), env={}))
+
+    def test_current_backup_in_the_bucket_is_fine(self):
+        self.assertFalse(self.row(lambda *a: self.name(5))["active"])
+
+    def test_old_newest_backup_is_flagged_with_where_it_looked(self):
+        row = self.row(lambda *a: self.name(60))
+        self.assertTrue(row["active"])
+        self.assertIn("s3://bucket/pre/", row["detail"])
+        self.assertIn("overdue", row["detail"])
+
+    def test_unlistable_bucket_is_retried_every_run_and_waits_for_three_runs(self):
+        state = {}
+
+        def broken(*args):
+            raise OSError("AccessDenied")
+
+        row = self.row(broken, state)
+        self.assertTrue(row["active"])
+        self.assertEqual(row["confirm"], 3)
+        self.assertIn("AccessDenied", row["detail"])
+        self.assertNotIn("checked", state.get("offsite", {}))
+
+    def test_listing_is_cached_for_six_hours_and_keeps_aging(self):
+        state, calls = {}, []
+
+        def lister(*args):
+            calls.append(1)
+            return self.name(40)
+
+        self.assertFalse(self.row(lister, state)["active"])
+        self.assertFalse(self.row(lister, state, now=NOW + 5 * HOUR)["active"])
+        self.assertEqual(len(calls), 1)
+        # Eleven hours on the same cached answer is over the limit; it relists first.
+        self.assertTrue(self.row(lambda *a: self.name(40), state, now=NOW + 11 * HOUR)["active"])
+
+    def test_listing_parses_the_newest_backup_directory(self):
+        done = mock.Mock(returncode=0, stderr="", stdout=(
+            "                           PRE 20261201-031501/\n"
+            "                           PRE 20261203-031502/\n"
+            "2026-12-03 03:20:00        120 stray.txt\n"))
+        with mock.patch.object(watch.subprocess, "run", return_value=done) as run:
+            self.assertEqual(watch.list_offsite(self.ENV, "southcom"), "20261203-031502")
+        self.assertIn("s3://bucket/pre/", run.call_args.args[0])
+
+    def test_listing_failure_raises_the_last_line_of_the_error(self):
+        done = mock.Mock(returncode=1, stdout="", stderr="noise\nAn error occurred (AccessDenied)\n")
+        with mock.patch.object(watch.subprocess, "run", return_value=done):
+            with self.assertRaisesRegex(OSError, "AccessDenied"):
+                watch.list_offsite(self.ENV, "southcom")
+
+    def test_local_rows_include_it_only_with_a_bucket(self):
+        with tempfile.TemporaryDirectory() as temp:
+            common = dict(selfheal_path=Path(temp) / "absent", offsite_lister=lambda *a: self.name(1))
+            with_bucket = {r["key"] for r in watch.local_rows(
+                {"BACKUP_ROOT": temp, **self.ENV}, {}, NOW, "southcom", **common)}
+            without = {r["key"] for r in watch.local_rows(
+                {"BACKUP_ROOT": temp}, {}, NOW, "southcom", **common)}
+        self.assertIn("offsite-backup", with_bucket)
+        self.assertNotIn("offsite-backup", without)
+
+
 class Probes(unittest.TestCase):
     CONFIG = {"hosts": ["northcom", "southcom", "eastcom"], "status": {"port": 18086},
               "proxy": {"primary": "northcom", "standby": "southcom"},

@@ -100,6 +100,7 @@ them, nothing is sent and nothing fails.
 | Backup failed | `backup.sh`, on the host | Immediately, with the failed parts and the end of `backup.log` |
 | Backup overdue | `alert-watch.py`, on each host | The last success in `~/centcom-backups/.last-success` is over 48 hours old |
 | Vaultwarden backup overdue | `alert-watch.py`, on the Vaultwarden host | Once `VAULTWARDEN_AGE_RECIPIENT` is set, the last encrypted backup is over 48 hours old; a failed run also emails from the script |
+| Off-site backup missing | `alert-watch.py`, on each host with `BACKUP_S3_BUCKET` | The newest backup directory listed in the bucket is over 48 hours old, or the bucket cannot be listed for 15 minutes. The listing runs at most every 6 hours |
 | Self-heal gave up | `alert-watch.py`, on each host | The newest self-heal event is "reboot suppressed" (the dashboard's "Needs attention") |
 | Standby proxy failing | `alert-watch.py`, on the probe host | `check-proxy.sh` against the standby proxy's Tailscale IP fails for 15 minutes, so failover to it would not work |
 | Standby proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the standby serves has under 14 days left (Caddy should renew at 30) |

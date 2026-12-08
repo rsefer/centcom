@@ -9,6 +9,11 @@ Every host checks itself:
   once from backup.sh; this catches a backup that never ran.
 * the encrypted Vaultwarden backup (scripts/backup-vaultwarden.sh) is more than 48
   hours old, on the host that runs Vaultwarden once VAULTWARDEN_AGE_RECIPIENT is set.
+* off-site backup missing: when BACKUP_S3_BUCKET is set, the newest backup
+  directory actually listed in the bucket is more than 48 hours old (or the
+  bucket cannot be listed). backup.sh already fails when its sync fails; this
+  catches the bucket changing underneath it (an expired key, a lifecycle rule
+  deleting too early, a deleted prefix). Listed at most every 6 hours.
 * self-heal gave up: the newest /var/lib/centcom-selfheal/events.log line says
   "reboot suppressed", the dashboard's "Needs attention".
 * restore drill overdue: $BACKUP_ROOT/.last-drill (written by scripts/restore-drill.py,
@@ -46,6 +51,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import ssl
 import subprocess
@@ -68,6 +74,8 @@ checks = load("check_services", "check-services.py")
 registry = checks.registry
 
 BACKUP_MAX_AGE = datetime.timedelta(hours=48)
+OFFSITE_CHECK_EVERY = 6 * 3600
+AWS_CLI_IMAGE = "amazon/aws-cli:2.27.49"  # keep in step with scripts/backup.sh
 DRILL_MAX_AGE = datetime.timedelta(days=45)
 CERT_WARN_DAYS = 14
 SELFHEAL_EVENTS = Path("/var/lib/centcom-selfheal/events.log")
@@ -130,6 +138,58 @@ def backup_overdue(marker, now, first_seen, host):
     detail = (f"Backups are overdue on {host}: the last success was {last:%F %T} UTC "
               f"({hours} hours ago; the limit is {BACKUP_MAX_AGE.days * 24}).")
     return age > BACKUP_MAX_AGE, detail
+
+
+def offsite_prefix(env, host):
+    """The key prefix backup.sh syncs this host's backups to."""
+    prefix = (env.get("BACKUP_S3_PREFIX") or "centcom").rstrip("/")
+    if (ROOT / "compose.yaml").is_symlink():  # multi-host checkouts add the host name
+        prefix = f"{prefix}/{host}"
+    return prefix
+
+
+def list_offsite(env, host):
+    """Name of the newest backup directory in the bucket (YYYYMMDD-HHMMSS), or None."""
+    url = f"s3://{env['BACKUP_S3_BUCKET']}/{offsite_prefix(env, host)}/"
+    result = subprocess.run(
+        ["docker", "run", "--rm", "--env-file", str(ROOT / ".env"), AWS_CLI_IMAGE, "s3", "ls", url],
+        capture_output=True, text=True, timeout=120)
+    if result.returncode != 0:
+        raise OSError((result.stderr.strip().splitlines() or ["aws s3 ls failed"])[-1])
+    names = re.findall(r"PRE (\d{8}-\d{6})/", result.stdout)
+    return max(names) if names else None
+
+
+def offsite_row(env, state, now, host, lister=list_offsite):
+    """Row for the off-site backup check, or None when no bucket is configured."""
+    bucket = env.get("BACKUP_S3_BUCKET")
+    if not bucket:
+        return None
+    cache = state.setdefault("offsite", {})
+    error = None
+    if now - cache.get("checked", 0) >= OFFSITE_CHECK_EVERY:
+        try:
+            cache.update(checked=now, newest=lister(env, host))
+        except (OSError, subprocess.SubprocessError) as problem:
+            error = str(problem) or type(problem).__name__
+    where = f"s3://{bucket}/{offsite_prefix(env, host)}/"
+    if error:
+        # A listing that cannot run is retried every run (nothing is cached), and
+        # only reported once it persists.
+        detail, active = f"Could not list {where}: {error}.", True
+    else:
+        newest = cache.get("newest")
+        marker = None
+        if newest:
+            # Directory names are the host's local time when backup.sh ran.
+            marker = datetime.datetime.strptime(newest, "%Y%m%d-%H%M%S").astimezone().isoformat()
+        active, detail = backup_overdue(marker, now, state.setdefault("first_seen", now), host)
+        detail = (detail.replace("Backups are overdue on", "The newest off-site backup is overdue for")
+                  .replace("No successful backup is recorded on", "No off-site backup was found for")
+                  .replace("the last success was", f"the newest in {where} is"))
+    return {"key": "offsite-backup", "label": "off-site backup missing", "active": active,
+            "detail": detail, "recovered": f"The off-site backup for {host} is current again.",
+            "confirm": 3 if error else 1, "remind": LOCAL_REMIND}
 
 
 def drill_overdue(marker, now, first_seen, host):
@@ -335,7 +395,8 @@ def log(message):
     print(f"{datetime.datetime.now():%F %T} {message}", flush=True)
 
 
-def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False):
+def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False,
+               offsite_lister=list_offsite):
     state.setdefault("first_seen", now)
     root = Path(env.get("BACKUP_ROOT") or Path.home() / "centcom-backups")
     overdue, backup_detail = backup_overdue(read_text(root / ".last-success"), now,
@@ -352,6 +413,9 @@ def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False
                      "active": overdue, "detail": detail,
                      "recovered": f"The Vaultwarden backup is current again on {host}.",
                      "confirm": 1, "remind": LOCAL_REMIND})
+    offsite = offsite_row(env, state, now, host, offsite_lister)
+    if offsite:
+        rows.append(offsite)
     overdue, detail = drill_overdue(read_text(root / ".last-drill"), now, state["first_seen"], host)
     rows.append({"key": "restore-drill", "label": "restore drill overdue", "active": overdue,
                  "detail": detail, "recovered": f"A restore drill has passed on {host}.",
