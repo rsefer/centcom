@@ -2,6 +2,8 @@
 
 - The landing page at `https://${VPN_DOMAIN}` is a React + [Radix Themes](https://www.radix-ui.com/themes) app in `services/caddy/www`.
 - Services are grouped into three sections, set by each service's `dashboard` field in `services.toml`: Tools (e.g. Doop, Home Assistant), Home (currently empty, so hidden) and System / Network (Pi-hole, Executor, Beszel, plus the built-in Tailscale Admin and Live status links).
+- A small DNS strip under the title shows one dot per Pi-hole resolver (primary and secondary), from the same host status checks as Live status: green when every reachable host gets an answer, red when any does not (hover for which host and why), grey while unknown. An amber "Standby proxy active" badge appears when DNS points at the standby proxy.
+- Each service card has a status dot from the application reachability checks: green reachable, red failed, grey while checking or unavailable. Tailscale Admin and Live status have none.
 - It is built inside the Caddy image (Node build stage in `services/caddy/Dockerfile`); the Pi does not need Node installed. After changing the dashboard, run `docker compose build caddy && docker compose up -d --no-deps caddy` (or `make reload`).
 - Press `⌘K` (or `Ctrl+K`) to open the service search palette. If the search narrows to one match, `Enter` opens it. Dark mode follows the OS `prefers-color-scheme`.
 - Service links derive their hostnames from the page's own hostname, so no domain is hard-coded. For local development, run `npm install && npm run dev` in `services/caddy/www`.
