@@ -1,6 +1,7 @@
 # Backups
 
 - `scripts/backup.sh` backs up persistent data for the host's configured Compose services to a timestamped directory under `~/centcom-backups/`, prunes backup directories at least 100 days old based on their modification time, and syncs each new backup to S3. Manual runs do not reduce the retention period. `scripts/setup-cron.sh` installs a daily 3:15 AM cron job in each host's local time; logs go to `~/centcom/backup.log`. Deployments ensure the jobs are installed. Run one manually with `make backup` on the host. Missing required data or failed exports make the backup fail without uploading or pruning older backups; check the log for failures. A failed S3 sync also prevents local pruning.
+- If some parts fail, the parts that succeeded are still synced to S3, and the timestamp's directory gets an `INCOMPLETE` file listing the failed parts. The run still fails: it emails, does not prune older backups and records no success, so `alert-watch.py` still flags it when it persists.
 - A failed backup emails `DNS_ALERT_TO`. A successful run writes `~/centcom-backups/.last-success`, which `alert-watch.py` uses to flag backups more than 48 hours old. See [Alerts](resilience.md#alerts).
 - Included: the `opengym_data`, `karakeep_data`, `vaultwarden_data`, `doop_pg`, `doop_data`, `executor_data`, `pihole_data`, `pihole_dnsmasq`, `beszel_data`, `beszel_agent_data`, and `caddy_data` volumes; FreshRSS `data/` and `extensions/`; GoLink `/opt/golink/data`; and `.env` (stored as `env`, mode 600).
 - **openGym uploaded media (progress photos in `uploads/`) is excluded** to keep backups small. Everything else — accounts, passkeys, workouts, server secrets — is included. `opengym-api` is stopped briefly during its archive for a consistent snapshot and restarted automatically.
@@ -20,9 +21,9 @@
 vault, run daily at 4:30 from cron on the host that runs Vaultwarden (southcom).
 `make deploy` installs the job; it does nothing until you set a key.
 
-Why it exists next to `backup.sh`: that script skips its S3 upload when any part of
-its run fails (a Pi-hole error would also stop the vault upload), and its archives
-are not encrypted. This job snapshots the live database with SQLite's `.backup`
+Why it exists next to `backup.sh`: its archives are not encrypted, and it is a
+large job with many parts, so the vault gets a small, separately scheduled and
+separately alerted backup of its own. This job snapshots the live database with SQLite's `.backup`
 (no downtime, and checked with `PRAGMA integrity_check`), adds the RSA keys,
 attachments, sends and config, and encrypts the lot with [age](https://age-encryption.org)
 to your **public** key. Nothing readable is stored, locally or in S3, and only the

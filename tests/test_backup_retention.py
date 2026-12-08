@@ -46,20 +46,23 @@ class BackupRetentionTests(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertTrue(old.exists())
-            self.assertNotIn("amazon/aws-cli", log.read_text())
             self.assertNotIn("centcom_status_data", log.read_text())
+            # What did succeed is still sent off-site, marked as partial.
+            self.assertIn("amazon/aws-cli", log.read_text())
+            marker = next(backups.glob("*/INCOMPLETE")).read_text()
+            self.assertIn("failed parts:", marker)
             return result
 
-    def test_missing_volume_does_not_create_or_upload_an_empty_backup(self):
+    def test_missing_volume_fails_the_run_and_marks_the_backup_incomplete(self):
         result = self.run_incomplete_backup(
             "caddy", '[ "$1 $2" != "volume inspect" ] || exit 1')
         self.assertIn("Missing or inaccessible volume for caddy_data", result.stderr)
 
-    def test_stopped_freshrss_does_not_upload_a_stale_opml_backup(self):
+    def test_stopped_freshrss_fails_the_run_and_marks_the_backup_incomplete(self):
         result = self.run_incomplete_backup("rss", "")
         self.assertIn("FreshRSS is not running", result.stderr)
 
-    def test_failed_opml_export_does_not_upload_an_incomplete_backup(self):
+    def test_failed_opml_export_fails_the_run_and_marks_the_backup_incomplete(self):
         result = self.run_incomplete_backup(
             "rss",
             'if [ "$1 $2" = "compose ps" ]; then echo running; fi\n'

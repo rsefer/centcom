@@ -1,7 +1,9 @@
 #!/bin/sh
 
 # Backs up all CENTCOM persistent data to a timestamped directory, prunes old
-# backups, and optionally syncs the new backup to S3.
+# backups, and optionally syncs the new backup to S3. If some parts fail, the
+# parts that succeeded are still synced (with an INCOMPLETE marker) and the run
+# fails.
 #
 # Configuration (via .env or environment):
 #   BACKUP_ROOT       Local backup destination (default: ~/centcom-backups)
@@ -295,9 +297,13 @@ fi
 
 echo "Backup written to $BACKUP_DIR"
 
+# A failed part must not keep the parts that succeeded off-site (the archives are
+# independent files), so the sync below still runs. INCOMPLETE marks the
+# timestamp as partial, and the run still fails: older backups are not pruned
+# and no success is recorded.
 if [ -n "$failures" ]; then
-	echo "Backup incomplete:$failures; not pruning older backups or syncing to S3" >&2
-	exit 1
+	printf 'Incomplete backup; failed parts:%s\n' "$failures" > "$BACKUP_DIR/INCOMPLETE"
+	echo "Backup incomplete:$failures; syncing what succeeded, not pruning older backups" >&2
 fi
 
 # Sync the new backup to S3 using the stack's existing AWS credentials.
