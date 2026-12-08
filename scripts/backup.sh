@@ -140,57 +140,46 @@ restart_services() {
 	stopped_services=""
 }
 
-if has_service opengym-api; then
-stop_service opengym-api
-
-# openGym media (progress photos under uploads/) is excluded to keep backups
-# small; everything else (accounts, passkeys, workouts, secrets) is included.
-archive_mount opengym_data centcom_opengym_data --exclude './uploads' --exclude './uploads/*'
-restart_services
+# Applications whose data is plain volumes (openGym, Karakeep, Doop, Executor,
+# Vaultwarden, and any added later) are listed under `backup` in services.toml: which
+# Compose services own the data, whether to stop them for a consistent copy, which
+# volumes to archive and what to leave out. The plan is one line per application:
+# stop flag, services, then volume[=exclude,exclude] entries, separated by tabs.
+# The backup runs only on a host that runs the first service. Services are restarted
+# after each application, and again on exit if the script dies in between.
+if ! backup_plan="$(python3 "$SCRIPT_DIR/services.py" backups)"; then
+	echo "✗ Could not read the backup plan from services.toml" >&2
+	exit 1
 fi
-
-# Karakeep: db.db (bookmarks, lists, tags, highlights, users, API keys) and
-# assets/ (saved page text over 5 KB, screenshots, banners, uploads) are kept.
-# queue.db (background job queue) is excluded; Meilisearch is not backed up
-# at all, since its index is rebuilt from db.db (Admin > Reindex). The app is
-# stopped briefly so the WAL is checkpointed into db.db.
-if has_service karakeep; then
-stop_service karakeep
-archive_mount karakeep_data centcom_karakeep_data \
-	--exclude './queue.db' \
-	--exclude './queue.db-wal' \
-	--exclude './queue.db-shm'
-restart_services
-fi
-
-# Doop: Postgres holds every canvas, account and stored credential, and doop_data
-# holds uploaded assets. Both are stopped briefly so the Postgres files are
-# archived as a clean, consistent copy (restorable on the same Postgres major
-# version, 16).
-if has_service doop-db; then
-stop_service doop
-stop_service doop-db
-archive_mount doop_pg centcom_doop_pg
-archive_mount doop_data centcom_doop_data
-restart_services
-fi
-
-# Executor: executor_data holds the embedded PGlite database plus the generated
-# auth and encryption keys. Stop it briefly for a consistent copy; restoring the
-# database requires the keys from the same archive.
-if has_service executor; then
-	stop_service executor
-	archive_mount executor_data centcom_executor_data
+tab="$(printf '\t')"
+while IFS="$tab" read -r stop svcs vols; do
+	[ -n "$svcs" ] || continue
+	gate="${svcs%% *}"
+	has_service "$gate" || continue
+	if [ "$stop" = 1 ]; then
+		for svc in $svcs; do
+			stop_service "$svc"
+		done
+	fi
+	for vol in $vols; do
+		name="${vol%%=*}"
+		# Patterns can contain *, so turn globbing off while building the tar arguments.
+		set -f
+		set --
+		case "$vol" in
+			*=*)
+				for pattern in $(printf '%s' "${vol#*=}" | tr ',' ' '); do
+					set -- "$@" --exclude "$pattern"
+				done
+				;;
+		esac
+		set +f
+		archive_mount "$name" "centcom_$name" "$@"
+	done
 	restart_services
-fi
-
-# Vaultwarden: stop briefly so its SQLite database, encryption keys, and
-# attachments are captured as one consistent backup.
-if has_service vaultwarden; then
-	stop_service vaultwarden
-	archive_mount vaultwarden_data centcom_vaultwarden_data
-	restart_services
-fi
+done <<EOF
+$backup_plan
+EOF
 
 # Remaining named volumes (live archives; their sqlite data is low-write).
 # Pi-hole: query history (pihole-FTL.db) and the compiled blocklist are

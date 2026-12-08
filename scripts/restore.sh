@@ -10,6 +10,9 @@
 # Note: opengym_data backups exclude uploaded media (uploads/), so restored
 # instances will be missing progress photos.
 #
+# Volumes listed under `backup` in services.toml are accepted automatically; the
+# bespoke ones (Pi-hole, Beszel, Caddy, FreshRSS, GoLink) are named below in this script.
+#
 # Stop the service that owns the data first, e.g.:
 #   docker compose stop opengym-api   (for opengym_data)
 #   docker compose stop pihole        (for pihole_data / pihole_dnsmasq)
@@ -44,8 +47,23 @@ case "$NAME" in
 	*) echo "Expected a .tar.gz or .tar backup archive" >&2; exit 1 ;;
 esac
 
+# Volumes of applications listed under `backup` in services.toml are restorable
+# without being named here. Only the bespoke backups in scripts/backup.sh are.
+if ! registry_volumes="$(python3 "$SCRIPT_DIR/services.py" backup-volumes)"; then
+	echo "Could not read the backup volumes from services.toml" >&2
+	exit 1
+fi
+in_registry() {
+	for volume in $registry_volumes; do
+		if [ "$volume" = "$1" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 case "$NAME" in
-	opengym_data|pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data|vaultwarden_data|karakeep_data|doop_pg|doop_data|executor_data)
+	pihole_data|pihole_dnsmasq|beszel_data|beszel_agent_data|caddy_data)
 		TARGET="centcom_$NAME"
 		TARGET_KIND="volume"
 		;;
@@ -62,8 +80,13 @@ case "$NAME" in
 		TARGET_KIND="path"
 		;;
 	*)
-		echo "Unknown archive '$NAME'; cannot determine restore target"
-		exit 1
+		if in_registry "$NAME"; then
+			TARGET="centcom_$NAME"
+			TARGET_KIND="volume"
+		else
+			echo "Unknown archive '$NAME'; cannot determine restore target"
+			exit 1
+		fi
 		;;
 esac
 

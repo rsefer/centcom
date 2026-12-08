@@ -6,6 +6,8 @@ import tempfile
 import time
 import unittest
 
+from registry_fixture import copy_registry
+
 
 BACKUP_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "backup.sh"
 HOST = subprocess.check_output(["hostname", "-s"], text=True).strip()
@@ -18,6 +20,7 @@ class BackupReplicaTests(unittest.TestCase):
         root = Path(temp.name)
         (root / "scripts").mkdir()
         shutil.copy(BACKUP_SCRIPT, root / "scripts" / "backup.sh")
+        copy_registry(root / "scripts")
         bin_dir = root / "bin"
         bin_dir.mkdir()
         self.log = root / "calls.log"

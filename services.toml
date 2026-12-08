@@ -56,6 +56,19 @@ container = "status-agent:8080"
 #   optional                 Skipped by check-proxy unless CHECK_OPTIONAL=1.
 #   monitor                  Set false to keep sync-beszel-monitors.py from creating a
 #                            Beszel network monitor for this service (default true).
+#   backup                   Data scripts/backup.sh archives, scripts/restore.sh accepts and
+#                            scripts/restore-drill.py verifies. A table with:
+#                              services  Compose services that own the data. The backup runs
+#                                        only on a host that runs the first one.
+#                              stop      Stop them while archiving (default true). Needed for
+#                                        a SQLite or Postgres volume, so the copy is consistent.
+#                              volumes   [[...backup.volumes]], each with name (the volume without
+#                                        the centcom_ prefix), optional exclude (tar patterns),
+#                                        expect_files (globs the drill requires) and expect_rows
+#                                        ({ "file.db" = ["table", minimum rows] }).
+#                            Pi-hole, Beszel, FreshRSS, GoLink and Caddy have bespoke backup code
+#                            in scripts/backup.sh instead. See "Adding an application" in
+#                            docs/registry.md.
 
 [services.ai]
 tailnet = "ai"
@@ -110,6 +123,14 @@ compose = "opengym"
 placement = [{ host = "southcom", port = 18082 }]
 checks = ["deploy", "failover"]
 
+# Accounts, passkeys, workouts and server secrets are kept. Uploaded media (progress
+# photos under uploads/) is excluded to keep backups small.
+[services.gym.backup]
+services = ["opengym-api"]
+[[services.gym.backup.volumes]]
+name = "opengym_data"
+exclude = ["./uploads", "./uploads/*"]
+
 [services.keep]
 title = "Karakeep"
 icon = "images/karakeep.svg"
@@ -117,6 +138,16 @@ dashboard = "tools"
 container = "karakeep:3000"
 placement = [{ host = "southcom", port = 18087 }]
 checks = ["deploy", "failover"]
+
+# db.db (bookmarks, lists, tags, highlights, users, API keys) and assets/ are kept. queue.db
+# (the background job queue) is left out, and so is the Meilisearch index (karakeep_meili),
+# which is rebuilt from db.db. The app is stopped so the WAL is checkpointed into db.db.
+[services.keep.backup]
+services = ["karakeep"]
+[[services.keep.backup.volumes]]
+name = "karakeep_data"
+exclude = ["./queue.db", "./queue.db-wal", "./queue.db-shm"]
+expect_files = ["db.db"]
 
 [services.doop]
 title = "Doop"
@@ -126,6 +157,17 @@ container = "doop:4400"
 placement = [{ host = "southcom", port = 18083 }]
 checks = ["deploy", "failover"]
 
+# Postgres holds every canvas, account and stored credential; doop_data holds uploaded assets.
+# Both containers are stopped so the Postgres files are a clean, consistent copy (restorable
+# on the same major version, 16).
+[services.doop.backup]
+services = ["doop", "doop-db"]
+[[services.doop.backup.volumes]]
+name = "doop_pg"
+expect_files = ["PG_VERSION", "global/pg_control"]
+[[services.doop.backup.volumes]]
+name = "doop_data"
+
 [services.executor]
 title = "Executor"
 icon = "images/executor.svg"
@@ -134,6 +176,13 @@ container = "executor:4400"
 placement = [{ host = "southcom", port = 18089 }]
 checks = ["deploy", "failover"]
 
+# executor_data holds the embedded PGlite database and the generated auth and encryption keys.
+# Restore the whole volume together: the database cannot be opened without the keys.
+[services.executor.backup]
+services = ["executor"]
+[[services.executor.backup.volumes]]
+name = "executor_data"
+
 [services.vault]
 title = "Vaultwarden"
 icon = "images/vaultwarden.svg"
@@ -141,6 +190,15 @@ dashboard = "tools"
 container = "vaultwarden:80"
 placement = [{ host = "southcom", port = 18088 }]
 checks = ["deploy", "failover"]
+
+# Stopped briefly so the SQLite database, keys and attachments are one consistent copy.
+# A separate encrypted backup (scripts/backup-vaultwarden.sh) also runs daily.
+[services.vault.backup]
+services = ["vaultwarden"]
+[[services.vault.backup.volumes]]
+name = "vaultwarden_data"
+expect_files = ["db.sqlite3"]
+expect_rows = { "db.sqlite3" = ["users", 1] }
 
 [services.beszel]
 title = "Beszel"

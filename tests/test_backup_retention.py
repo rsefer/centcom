@@ -6,6 +6,8 @@ import tempfile
 import time
 import unittest
 
+from registry_fixture import copy_registry
+
 
 BACKUP_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "backup.sh"
 
@@ -17,6 +19,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             (root / "data").mkdir()
             (root / "extensions").mkdir()
             bin_dir = root / "bin"
@@ -76,6 +79,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             bin_dir = root / "bin"
             bin_dir.mkdir()
             docker_log = root / "docker.log"
@@ -109,6 +113,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             bin_dir = root / "bin"
             bin_dir.mkdir()
             docker_log = root / "docker.log"
@@ -141,6 +146,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             bin_dir = root / "bin"
             bin_dir.mkdir()
             docker_log = root / "docker.log"
@@ -174,6 +180,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             (root / "compose.yaml").symlink_to("docker-compose.northcom.yml")
             bin_dir = root / "bin"
             bin_dir.mkdir()
@@ -196,6 +203,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             bin_dir = root / "bin"
             bin_dir.mkdir()
             docker = bin_dir / "docker"
@@ -226,6 +234,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             bin_dir = root / "bin"
             bin_dir.mkdir()
             docker = bin_dir / "docker"
@@ -265,6 +274,7 @@ class BackupRetentionTests(unittest.TestCase):
             script_dir = Path(temp) / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
             backups = Path(temp) / "backups"
             env = dict(os.environ, HOME=temp, BACKUP_ROOT=str(backups),
                        BACKUP_RETENTION="invalid")

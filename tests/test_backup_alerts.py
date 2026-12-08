@@ -2,8 +2,11 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+from registry_fixture import copy_registry
 
 
 BACKUP_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "backup.sh"
@@ -17,6 +20,7 @@ class BackupAlertTests(unittest.TestCase):
         root = Path(temp.name)
         (root / "scripts").mkdir()
         shutil.copy(BACKUP_SCRIPT, root / "scripts" / "backup.sh")
+        copy_registry(root / "scripts")
         bin_dir = root / "bin"
         bin_dir.mkdir()
         self.log = root / "calls.log"
@@ -25,7 +29,9 @@ class BackupAlertTests(unittest.TestCase):
             "docker": 'if [ "$1 $2 $3" = "compose config --services" ]; then\n'
                       f'  printf "{"caddy" if fail else ""}\\n"; exit 0\nfi\n'
                       '[ "$1 $2" != "volume inspect" ] || exit 1\nexit 0',
-            "python3": 'printf "python3 %s\\n%s\\n" "$*" "$(cat)" >> "$CALL_LOG"',
+            # Alerts are recorded; the registry reader is the real thing.
+            "python3": 'case "$1" in */services.py) exec "$REAL_PYTHON" "$@" ;; esac\n'
+                       'printf "python3 %s\\n%s\\n" "$*" "$(cat)" >> "$CALL_LOG"',
         }
         for name, body in stubs.items():
             stub = bin_dir / name
@@ -33,7 +39,7 @@ class BackupAlertTests(unittest.TestCase):
             stub.chmod(0o755)
         self.backups = root / "backups"
         env = dict(os.environ, HOME=temp.name, BACKUP_ROOT=str(self.backups),
-                   CALL_LOG=str(self.log), PATH=f"{bin_dir}:{os.environ['PATH']}")
+                   CALL_LOG=str(self.log), REAL_PYTHON=sys.executable, PATH=f"{bin_dir}:{os.environ['PATH']}")
         result = subprocess.run(["sh", str(root / "scripts" / "backup.sh")], env=env,
                                 capture_output=True, text=True)
         self.calls = self.log.read_text() if self.log.exists() else ""

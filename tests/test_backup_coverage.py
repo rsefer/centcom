@@ -1,15 +1,20 @@
 """Every named volume is either backed up and restorable, or deliberately exempt.
 
-Adding an application means editing `backup.sh`, `restore.sh` and the Compose files
-by hand. Forgetting the backup is silent: nothing fails until the data is needed.
-These tests read the files as text, so they need neither Docker nor PyYAML.
+Applications declare their backups under `backup` in services.toml; Pi-hole, Beszel and
+Caddy have bespoke code in `backup.sh` and `restore.sh`. Forgetting a backup is silent:
+nothing fails until the data is needed. These tests read the files as text, so they need
+neither Docker nor PyYAML.
 """
+import importlib.util
 from pathlib import Path
 import re
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("services", ROOT / "scripts" / "services.py")
+services = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(services)
 
 # Volumes that hold nothing worth restoring. Each needs a reason; the last test
 # fails when an entry no longer matches a declared volume, so this list cannot rot.
@@ -45,17 +50,21 @@ class BackupCoverageTests(unittest.TestCase):
         cls.declared = set()
         for path in compose_files():
             cls.declared |= declared_volumes(path)
-        # A volume is archived either through archive_mount or, for Beszel's pruned
-        # copy, a bespoke `docker run -v centcom_<name>:/source:ro`. The Compose
-        # project is centcom, so volumes are named centcom_<name>. A bare mention
-        # does not count: backup.sh also writes status_data without archiving it.
+        cls.config = services.load()
+        cls.registry = set(services.backup_volumes(cls.config))
+        # Bespoke backups: archived through archive_mount or, for Beszel's pruned copy,
+        # `docker run -v centcom_<name>:/source:ro`. The Compose project is centcom, so
+        # volumes are named centcom_<name>. A bare mention does not count: backup.sh
+        # also writes status_data without archiving it.
         backup = (ROOT / "scripts/backup.sh").read_text()
-        cls.backed_up = (set(re.findall(r"^\s*archive_mount\s+\S+\s+centcom_([a-z0-9_]+)", backup, re.M))
-                         | set(re.findall(r"-v centcom_([a-z0-9_]+):/source", backup)))
+        cls.bespoke = (set(re.findall(r"^\s*archive_mount\s+\S+\s+centcom_([a-z0-9_]+)", backup, re.M))
+                       | set(re.findall(r"-v centcom_([a-z0-9_]+):/source", backup)))
+        cls.backed_up = cls.registry | cls.bespoke
         restore = (ROOT / "scripts/restore.sh").read_text()
-        cls.restorable = set()
+        cls.bespoke_restorable = set()
         for case in re.findall(r"^\t([a-z0-9_|]+)\)\n\t\tTARGET=\"centcom_\$NAME\"", restore, re.M):
-            cls.restorable |= set(case.split("|"))
+            cls.bespoke_restorable |= set(case.split("|"))
+        cls.restorable = cls.registry | cls.bespoke_restorable
 
     def test_the_files_were_parsed(self):
         # A guard against the patterns above silently matching nothing.
@@ -74,6 +83,22 @@ class BackupCoverageTests(unittest.TestCase):
         self.assertEqual(missing, [], (
             f"{missing} are archived by scripts/backup.sh but scripts/restore.sh has no "
             "case for them, so restore.sh would refuse the archive."))
+
+    def test_registry_backups_name_real_compose_services(self):
+        # A misspelt service makes backup.sh skip the backup without any error.
+        defined = set()
+        for path in ROOT.glob("services/*/compose.yaml"):
+            defined |= set(re.findall(r"(?m)^  ([a-z0-9][a-z0-9-]*):\n", path.read_text()))
+        for backup in services.backups(self.config):
+            for name in backup["services"]:
+                self.assertIn(name, defined, f"backup names Compose service {name}, which no services/*/compose.yaml defines")
+
+    def test_registry_and_bespoke_backups_do_not_overlap(self):
+        self.assertEqual(sorted(self.registry & self.bespoke), [],
+                         "archived by both services.toml and a hand-written block in backup.sh")
+
+    def test_bespoke_restore_cases_are_not_also_in_the_registry(self):
+        self.assertEqual(sorted(self.registry & self.bespoke_restorable), [])
 
     def test_nothing_is_backed_up_and_exempt(self):
         self.assertEqual(sorted(self.backed_up & set(EXEMPT)), [])

@@ -48,15 +48,24 @@ AGE_HEADER = b"age-encryption.org/v1"
 # Per archive: files (globs under the archive root) that must exist, and
 # rows = {sqlite file: (table, minimum rows)}. Anything not listed still has to
 # extract, hold files and pass SQLite integrity checks.
+# The expectations for applications listed under `backup` in services.toml live there
+# (expect_files, expect_rows); the entries below are for the bespoke backups only.
 EXPECT = {
-    "vaultwarden_data": {"files": ["db.sqlite3"], "rows": {"db.sqlite3": ("users", 1)}},
     "pihole_data": {"files": ["gravity-config.db", "pihole.toml"],
                     "rows": {"gravity-config.db": ("adlist", 1)}},
-    "karakeep_data": {"files": ["db.db"]},
     "beszel_data": {"files": ["data.db"]},
-    "doop_pg": {"files": ["PG_VERSION", "global/pg_control"]},
     "freshrss_data": {"files": ["opml-*.xml"]},
 }
+
+
+def registry_expect():
+    spec = importlib.util.spec_from_file_location("centcom_services", SCRIPTS / "services.py")
+    services = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(services)
+    return services.backup_expect(services.load())
+
+
+EXPECT.update(registry_expect())
 
 # Runs inside CHECK_IMAGE. Argument 1: archive path; 2: JSON expectation.
 CONTAINER_CHECK = r'''
