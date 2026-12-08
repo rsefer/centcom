@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { backupStatus } from './backup-status.js';
+import { dnsSummary } from './dns-status.js';
 import { selfHealStatus } from './selfheal-status.js';
 import { serviceDot } from './service-dot.js';
 import { statusSummary } from './status-summary.js';
@@ -252,6 +253,26 @@ function StatusDot({ state, label }) {
 	);
 }
 
+function DnsStrip({ status }) {
+	const summary = dnsSummary(status);
+	return (
+		<Flex justify="center" align="center" gap="3" wrap="wrap" mb="5" aria-label="DNS status">
+			<Text size="1" color="gray" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>DNS</Text>
+			{summary ? (
+				summary.resolvers.map(({ name, state, detail }) => (
+					<Flex key={name} align="center" gap="1">
+						<StatusDot state={state} label={`${name} Pi-hole: ${detail}`} />
+						<Text size="1" color={state === 'down' ? 'red' : 'gray'}>{name}</Text>
+					</Flex>
+				))
+			) : (
+				<Text size="1" color="gray">Checking</Text>
+			)}
+			{summary?.proxy === 'standby' && <Badge color="amber" size="1">Standby proxy active</Badge>}
+		</Flex>
+	);
+}
+
 function ServiceCard({ item, summary, applicationStatus }) {
 	const dot = serviceDot(applicationStatus, item.service);
 	return (
@@ -365,7 +386,8 @@ export default function App() {
 		>
 			<Box minHeight="100dvh" py="7" px="4" style={{ background: 'var(--gray-2)' }}>
 				<Container size="3">
-					<Heading as="h1" size="8" align="center" mb="6">CENTCOM</Heading>
+					<Heading as="h1" size="8" align="center" mb="3">CENTCOM</Heading>
+					<DnsStrip status={status} />
 					{isStatusPage ? (
 						<>
 							<Link href="/" size="2">Back to services</Link>
