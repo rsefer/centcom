@@ -5,6 +5,11 @@ services:
       service: networked-service
     image: pihole/pihole:latest
     container_name: pihole
+    # The image's own health check is kept; this only makes Docker poll every 2s
+    # for the first minute so reload.sh sees "healthy" soon after DNS is up.
+    healthcheck:
+      start_period: 60s
+      start_interval: 2s
     environment:
       - TZ=America/Chicago
     ports:

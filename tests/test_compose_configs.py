@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -42,6 +43,21 @@ class ComposeConfigTests(unittest.TestCase):
                 "options": {"max-size": "10m", "max-file": "3"},
             })
         return config
+
+    def test_services_reload_waits_for_poll_health_quickly_while_starting(self):
+        # reload.sh blocks until these report healthy. Without start_interval Docker
+        # makes the first check wait a full interval (up to two minutes), which
+        # slows every deploy that recreates them.
+        reload = (ROOT / "scripts/reload.sh").read_text()
+        match = re.search(r"for service in ([a-z ]+); do", reload)
+        self.assertIsNotNone(match, "reload.sh no longer waits for services in a loop")
+        waited = match.group(1).split()
+        for host in ("single", "northcom", "southcom", "eastcom"):
+            services = self.config(host)["services"]
+            for name in waited:
+                if name in services:
+                    with self.subTest(host=host, service=name):
+                        self.assertIn("start_interval", services[name].get("healthcheck", {}))
 
     def test_shared_defaults_preserve_network_modes_without_adding_services(self):
         for host in ("single", "northcom", "southcom", "eastcom"):

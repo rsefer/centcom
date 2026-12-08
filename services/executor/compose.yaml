@@ -28,6 +28,10 @@ services:
     mem_limit: 1g
     # The image defines its own HEALTHCHECK (120s start period for the slow
     # first boot on a Pi); /health returns 503 until the database is ready.
+    # start_interval makes Docker poll it every 2s during that window instead of
+    # waiting a full 30s interval for the first result.
+    healthcheck:
+      start_interval: 2s
 
 volumes:
   executor_data:
