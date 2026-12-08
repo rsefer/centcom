@@ -21,8 +21,8 @@ cd "$(dirname "$SCRIPT_DIR")"
 LOG="${DEPLOY_LOG:-${TMPDIR:-/tmp}/centcom-deploy.log}"
 OUT="$(mktemp)"
 PREFLIGHT_DIR="$(mktemp -d)"
-# shellcheck source=ssh-mux.sh
-. "$SCRIPT_DIR/ssh-mux.sh"
+# shellcheck source=remote-lib.sh
+. "$SCRIPT_DIR/remote-lib.sh"
 trap 'rm -f "$OUT" "$OUT.rc"; rm -rf "$PREFLIGHT_DIR"; ssh_mux_close' EXIT
 : > "$LOG"
 STARTED="$(date +%s)"
@@ -64,13 +64,7 @@ elapsed() {
 	fi
 }
 
-case "$TARGET_BRANCH" in
-	''|*[!a-zA-Z0-9._/-]*|-*)
-		echo "Invalid branch: $TARGET_BRANCH" >&2
-		exit 1
-		;;
-esac
-git check-ref-format --branch "$TARGET_BRANCH" >/dev/null
+require_valid_branch "$TARGET_BRANCH"
 git fetch --quiet origin "$TARGET_BRANCH"
 TARGET_COMMIT="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
 
@@ -83,13 +77,8 @@ if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
 	echo "Local uncommitted changes will not be deployed."
 fi
 
+resolve_hosts "$TARGET_HOST" "$TARGET_COMMIT"
 if [ "$TARGET_HOST" = all ]; then
-	HOSTS="$(git ls-tree --name-only "$TARGET_COMMIT" |
-		sed -n 's/^docker-compose\.\([a-z0-9][a-z0-9-]*\)\.yml$/\1/p')"
-	if [ -z "$HOSTS" ]; then
-		echo "No host Compose files found in the published commit." >&2
-		exit 1
-	fi
 	# Deploy the standby proxy first, then the rest in services.toml order, so the
 	# primary keeps serving while the first host proves the release. Hosts that
 	# services.toml does not list follow, alphabetically.
@@ -104,26 +93,7 @@ except (KeyError, tomllib.TOMLDecodeError):
 ordered = [host for host in dict.fromkeys(wanted) if host in found]
 print(*ordered, *[host for host in found if host not in ordered])
 ' $HOSTS)" && [ -n "$ordered" ] && HOSTS="$ordered"
-else
-	case "$TARGET_HOST" in
-		''|*[!a-zA-Z0-9.-]*|-*)
-			echo "Invalid host: $TARGET_HOST" >&2
-			exit 1
-			;;
-	esac
-	HOSTS="$TARGET_HOST"
 fi
-
-connect() {
-	host="$1"
-	shift
-	if [ "$TARGET_HOST" = all ]; then
-		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 \
-			-o "HostName=$host" -o "HostKeyAlias=$host.local" "$host.local" "$@"
-	else
-		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"
-	fi
-}
 
 # preflight HOST: the checks that must pass before any host changes.
 preflight() {
