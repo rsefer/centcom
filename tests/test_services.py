@@ -232,6 +232,29 @@ class RepositoryTests(unittest.TestCase):
             self.assertIn(f"services/caddy/generated/{host}.env", compose)
             self.assertNotIn("_UPSTREAM", compose)
 
+    def test_every_container_service_is_defined_where_the_registry_places_it(self):
+        for name, service in self.config["services"].items():
+            if "container" not in service:
+                continue
+            container = service["container"].split(":")[0]
+            with self.subTest(service=name):
+                compose = ROOT / "services" / service.get("compose", container) / "compose.yaml"
+                self.assertTrue(compose.exists(), f"{compose} is missing")
+                self.assertRegex(compose.read_text(), rf"(?m)^  {re.escape(container)}:\n",
+                                 f"{compose.name} does not define {container}")
+                for placement in service["placement"]:
+                    host_file = ROOT / f"docker-compose.{placement['host']}.yml"
+                    self.assertRegex(host_file.read_text(), rf"(?m)^  {re.escape(container)}:\n",
+                                     f"{host_file.name} does not run {container}")
+
+    def test_every_dashboard_icon_exists(self):
+        images = ROOT / "services/caddy/www/public"
+        for name, service in self.config["services"].items():
+            if "dashboard" in service:
+                with self.subTest(service=name):
+                    self.assertTrue((images / service["icon"]).is_file(),
+                                    f"{service['icon']} is not in services/caddy/www/public")
+
     def test_command_line_outputs(self):
         result = subprocess.run([sys.executable, str(SCRIPT), "checks", "failover"],
                                 capture_output=True, text=True)
