@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { backupStatus } from './backup-status.js';
 import { selfHealStatus } from './selfheal-status.js';
+import { serviceDot } from './service-dot.js';
 import { statusSummary } from './status-summary.js';
 import './service-grid.css';
 import registry from './services.json';
@@ -238,16 +239,33 @@ function ServiceIcon({ icon, title }) {
 	return <img src={icon} alt="" width="24" height="24" style={{ display: 'block' }} />;
 }
 
-function ServiceCard({ item, summary }) {
+const DOT_COLORS = { ok: 'var(--green-9)', down: 'var(--red-9)', unknown: 'var(--gray-8)' };
+
+function StatusDot({ state, label }) {
+	return (
+		<span
+			role="img"
+			aria-label={label}
+			title={label}
+			style={{ display: 'block', flex: 'none', width: 8, height: 8, borderRadius: '50%', background: DOT_COLORS[state] }}
+		/>
+	);
+}
+
+function ServiceCard({ item, summary, applicationStatus }) {
+	const dot = serviceDot(applicationStatus, item.service);
 	return (
 		<Card asChild size="2">
 			<a href={serviceHref(item)} style={{ textDecoration: 'none' }}>
-				<Flex align="center" gap="3">
-					<ServiceIcon icon={item.icon} title={item.title} />
-					<Flex direction="column" gap="1">
-						<Text size="3" weight="medium">{item.title}</Text>
-						{item.status && <Text size="2" color="gray">{summary}</Text>}
+				<Flex align="center" justify="between" gap="3">
+					<Flex align="center" gap="3">
+						<ServiceIcon icon={item.icon} title={item.title} />
+						<Flex direction="column" gap="1">
+							<Text size="3" weight="medium">{item.title}</Text>
+							{item.status && <Text size="2" color="gray">{summary}</Text>}
+						</Flex>
 					</Flex>
+					{dot && <StatusDot {...dot} />}
 				</Flex>
 			</a>
 		</Card>
@@ -361,7 +379,7 @@ export default function App() {
 									<Heading as="h2" size="1" color="gray" mb="3" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>{title}</Heading>
 									<Grid className="service-grid" columns={{ initial: '1', sm: '2' }} gap="3">
 										{items.map((item) => (
-											<ServiceCard key={item.title} item={item} summary={summary} />
+											<ServiceCard key={item.title} item={item} summary={summary} applicationStatus={applicationStatus} />
 										))}
 									</Grid>
 								</Fragment>
