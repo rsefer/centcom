@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services check-nas sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -49,6 +49,9 @@ beszel-monitors: ## Add missing Beszel network monitors for services.toml (run o
 
 check-services: ## Check DNS and service URLs without changing the stack
 	python3 scripts/check-services.py
+
+check-nas: ## Check the NAS disk and container (run on westcom; use sudo for SMART)
+	sh scripts/check-nas.sh
 
 policy-diff: ## Show how the live Tailscale policy differs from tailscale/policy.hujson (read-only)
 	python3 scripts/tailscale-policy.py diff

@@ -15,6 +15,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = tomllib.loads((ROOT / "services.toml").read_text())
 HOSTS = REGISTRY["hosts"]
+# Applications that only make sense on one machine, so compose.single.yml leaves them out.
+HOST_ONLY = {"nas": "needs westcom's data disk and refuses to start without it"}
 
 
 def block(text, key):
@@ -81,10 +83,14 @@ class HostFileTests(unittest.TestCase):
     def test_single_host_compose_includes_every_service_directory(self):
         text = (ROOT / "compose.single.yml").read_text()
         included = set(re.findall(r"(?m)^  - services/([^/\s]+)/compose\.yaml\s*$", text))
-        self.assertEqual(sorted(set(compose_dirs()) - included), [],
+        self.assertEqual(sorted(set(compose_dirs()) - included - set(HOST_ONLY)), [],
                          "services/<dir>/compose.yaml missing from compose.single.yml")
         self.assertEqual(sorted(included - set(compose_dirs())), [],
                          "compose.single.yml includes a directory with no compose.yaml")
+        self.assertEqual(sorted(included & set(HOST_ONLY)), [],
+                         "compose.single.yml includes a host-only application")
+        self.assertEqual(sorted(set(HOST_ONLY) - set(compose_dirs())), [],
+                         "HOST_ONLY names a directory that no longer exists")
 
     def test_a_host_runs_a_registry_service_only_where_the_registry_places_it(self):
         for host, running in self.runs.items():

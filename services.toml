@@ -17,8 +17,9 @@
 # Compose service. Tests verify generation and routing without committed output.
 # Deploys run generation before building and starting the stack.
 
-# Hosts in dashboard order. Each needs a docker-compose.<host>.yml.
-hosts = ["northcom", "southcom", "eastcom"]
+# Hosts in dashboard order. Each needs a docker-compose.<host>.yml. Keep eastcom last: it
+# is the host that watches the alert probe host (see scripts/alert-watch.py).
+hosts = ["northcom", "southcom", "westcom", "eastcom"]
 
 # Hosts running Caddy: DNS normally points at `primary`; `standby` is the
 # manual failover target (see docs/resilience.md).

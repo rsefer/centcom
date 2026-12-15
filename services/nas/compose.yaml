@@ -1,0 +1,77 @@
+services:
+  nas:
+    extends:
+      file: ../common/compose.yaml
+      service: service-defaults
+    # Samba (with Apple's `fruit` extensions) plus Avahi, so Macs discover it as a Time
+    # Machine destination. Pinned to a dated tag; floating tags can change SMB behaviour
+    # under a working backup. Bump it deliberately (docs/nas.md, Upgrading).
+    image: mbentley/timemachine:smb-20261213
+    container_name: nas
+    # Avahi must answer mDNS on the LAN, so the container shares the host's network.
+    # Samba listens on 445 on every interface (the LAN and Tailscale), behind a password.
+    network_mode: host
+    # Let smbd close open sparsebundle files instead of killing them mid-write.
+    stop_grace_period: 30s
+    # Refuse to start unless the NAS disk is mounted and writable. Without this a missing
+    # disk would leave an empty directory, and Time Machine would silently fill the system
+    # disk. Overriding the entrypoint drops the image's CMD, so it is repeated below.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ ! -f /nas/.centcom-nas ]; then
+          echo "ERROR: /nas/.centcom-nas is missing, so the NAS disk is not mounted. Not starting." >&2
+          echo "Mount it on the host (docs/nas.md) and the container will start by itself." >&2
+          exit 1
+        fi
+        if ! awk '$$2 == "/nas" { print $$4 }' /proc/self/mounts | grep -q '^rw'; then
+          echo "ERROR: /nas is mounted read-only; the disk probably reported errors. Not starting." >&2
+          exit 1
+        fi
+        exec /entrypoint.sh "$$@"
+      - nas
+    command: ["s6-svscan", "/etc/s6"]
+    environment:
+      TZ: America/Chicago
+      # One account and one share. Each Mac keeps its own sparsebundle inside the share.
+      TM_USERNAME: timemachine
+      PASSWORD: "${NAS_PASSWORD:?Set NAS_PASSWORD}"
+      PUID: "${NAS_UID:-1000}"
+      PGID: "${NAS_GID:-1000}"
+      SHARE_NAME: TimeMachine
+      SHARE_PATH: /nas/timemachine
+      SET_PERMISSIONS: "true"
+      # Caps the share so the filesystem never fills completely. Time Machine thins old
+      # backups to stay under it, and a full ext4 disk fragments and slows down.
+      VOLUME_SIZE_LIMIT: "${NAS_SIZE_LIMIT:-3 T}"
+      CUSTOM_SMB_PROTO: SMB3
+    volumes:
+      # The disk's root, not a subdirectory, so the marker file proves it is the disk.
+      # Compose must not create the source: a missing mount point is an error to fix.
+      - type: bind
+        source: "${NAS_DISK_DIR:-/mnt/nas}"
+        target: /nas
+        bind:
+          create_host_path: false
+    healthcheck:
+      # The disk is still the disk, still writable (ext4 remounts itself read-only on
+      # I/O errors, which is how a failing USB disk usually shows up), and both
+      # daemons are running and answering.
+      test:
+        - CMD-SHELL
+        - >-
+          test -f /nas/.centcom-nas
+          && awk '$$2 == "/nas" { print $$4 }' /proc/self/mounts | grep -q '^rw'
+          && pidof smbd > /dev/null
+          && pidof avahi-daemon > /dev/null
+          && nc -z 127.0.0.1 445
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  caddy_net:
+    external: true

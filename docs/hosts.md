@@ -15,12 +15,13 @@ Each host file extends the shared service definitions under `services/`.
 | --- | --- | --- |
 | northcom | `docker-compose.northcom.yml` | Caddy, Pi-hole, Pi-hole sync, Beszel agent, status agent |
 | southcom | `docker-compose.southcom.yml` | Standby Caddy, Beszel, Excalidraw, FreshRSS, GoLink, openGym, Doop, Executor, Vaultwarden, status agent |
+| westcom | `docker-compose.westcom.yml` | NAS (Time Machine), Beszel agent, status agent |
 | eastcom | `docker-compose.eastcom.yml` | Secondary Pi-hole, Beszel agent, status agent |
 
 For example, on northcom run `ln -s docker-compose.northcom.yml compose.yaml`
 from the repository root; use each host's matching target on the other hosts.
 Leave `COMPOSE_FILE` unset. Set `TAILSCALE_IP_NORTHCOM`,
-`TAILSCALE_IP_SOUTHCOM`, and `TAILSCALE_IP_EASTCOM` to the respective hosts'
+`TAILSCALE_IP_SOUTHCOM`, `TAILSCALE_IP_WESTCOM` and `TAILSCALE_IP_EASTCOM` to the respective hosts'
 Tailscale IPv4 addresses in the shared `.env`.
 Northcom's Caddy uses southcom's app ports; southcom's standby Caddy uses the
 local app containers and eastcom's Pi-hole. Both serve the same hostnames
@@ -38,6 +39,11 @@ the shared `BACKUP_S3_PREFIX` (default `centcom`), producing paths such as
 its Compose selection. The existing S3 policy must allow both prefixes. Install cron only after the
 host's `.env` is configured, using `make setup-cron`. Future hosts can use
 additional Compose selections and hostnames.
+
+westcom is not a Pi: it is an x86 mini PC running Debian (see [NAS](nas.md)). The same
+provisioning works, but the Raspberry Pi specifics here (SD cards, boot order, `make clone-disk`,
+the Pi 27 W supply) do not apply to it. The hardening step also installs log2ram, which is harmless
+on its NVMe disk.
 
 ## Adding or replacing a host
 

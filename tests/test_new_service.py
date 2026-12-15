@@ -90,7 +90,7 @@ class NewServiceTests(unittest.TestCase):
         refusals = {
             "floating tag": dict(image="ghcr.io/example/notes:latest"),
             "no tag": dict(image="ghcr.io/example/notes"),
-            "unknown host": dict(host="westcom"),
+            "unknown host": dict(host="nowhere"),
             "existing service": dict(name="vault"),
             "bad name": dict(name="Notes_App"),
         }
