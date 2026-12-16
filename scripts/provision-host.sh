@@ -1,7 +1,7 @@
 #!/bin/sh
-# Turns a fresh Raspberry Pi OS install into a centcom host: hostname, Docker,
-# Tailscale (tagged, exit node, subnet route), hardening, cron and the stack.
-# Run on the Pi from the repo checkout as the login user, with the shared .env
+# Turns a fresh Debian install (Raspberry Pi OS or any Debian machine) into a
+# centcom host: preflight, hostname, Docker, Tailscale (tagged, exit node, subnet route), hardening, cron and the stack.
+# Run on the host from the repo checkout as the login user, with the shared .env
 # already in place (scripts/new-host.sh does all of that over SSH).
 # Idempotent: finished steps are skipped, so a failed run can be repeated.
 #
@@ -52,6 +52,9 @@ env_value() {
 }
 
 if [ "$STAGE2" = false ]; then
+  echo "==> Preflight"
+  sh scripts/preflight-host.sh
+
   echo "==> Hostname"
   if [ "$(hostname)" != "$HOST" ]; then
     sudo hostnamectl set-hostname "$HOST"
@@ -67,7 +70,7 @@ if [ "$STAGE2" = false ]; then
 
   echo "==> Packages, Docker and Tailscale"
   sudo apt-get update
-  sudo apt-get install -y git python3 curl ca-certificates
+  sudo apt-get install -y git python3 curl ca-certificates cron
   ./scripts/setup.sh --bootstrap-only
 
   # The new docker group membership only applies to new sessions.

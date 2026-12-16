@@ -1,13 +1,16 @@
 #!/bin/sh
-# Provisions a fresh Raspberry Pi as a centcom host from your workstation.
-# Needs SSH access to the Pi (password or key), the shared .env in this
-# checkout, and docker-compose.<host>.yml pushed to origin/main. The Pi must
-# be able to `git clone` and later `git fetch` origin, as the other hosts do.
+# Provisions a fresh Debian machine (a Raspberry Pi or any other, such as an x86
+# mini PC) as a centcom host from your workstation.
+# Needs SSH access to the machine (password or key), the shared .env in this
+# checkout, and docker-compose.<host>.yml pushed to origin/main. The machine
+# must be able to `git clone` and later `git fetch` origin, as the other hosts do.
 #
 # Usage: ./scripts/new-host.sh <host> [address]
-#   address    SSH target while the Pi is still unconfigured (default <host>.local)
-#   SSH_USER   env: login user on the Pi, if not your local user
-# Replacing a dead host works the same way: flash the card, boot, run this.
+#   address    SSH target while the machine is still unconfigured (default
+#              <host>.local, which only resolves if it runs mDNS; Raspberry Pi
+#              OS does, a Debian server install does not, so pass its IP there)
+#   SSH_USER   env: login user on the machine, if not your local user
+# Replacing a dead host works the same way: reinstall the OS, run this.
 
 set -eu
 
@@ -43,7 +46,11 @@ remote() {
 }
 
 echo "==> Connecting to $TARGET"
-remote true
+remote true ||
+  { echo "Cannot SSH to $TARGET. A Debian server install has no mDNS, so pass its IP: make new-host HOST=$HOST ADDR=<ip> SSH_USER=<login>" >&2; exit 1; }
+
+echo "==> Preflight"
+remote sh -s < scripts/preflight-host.sh || { echo "Fix the problems above, then rerun." >&2; exit 1; }
 
 echo "==> Repository"
 # -t: sudo needs a terminal when the login user has a password.
@@ -52,7 +59,7 @@ if remote '[ -d ~/centcom/.git ]'; then
   remote 'cd ~/centcom && git pull --ff-only'
 else
   remote "git clone '$ORIGIN' ~/centcom" ||
-    { echo "The Pi cannot clone $ORIGIN; give it access (deploy key or credential helper) and rerun." >&2; exit 1; }
+    { echo "$HOST cannot clone $ORIGIN; give it access (deploy key or credential helper) and rerun." >&2; exit 1; }
 fi
 
 echo "==> Shared .env"
@@ -64,7 +71,7 @@ ssh -t $SSH_OPTS "$TARGET" "cd ~/centcom && ./scripts/provision-host.sh '$HOST' 
 
 echo "==> Waiting for the reboot"
 ssh $SSH_OPTS -O exit "$TARGET" > /dev/null 2>&1 || true
-# Wait for the Pi to go down first; sshd stays up while Docker stops.
+# Wait for the host to go down first; sshd stays up while Docker stops.
 tries=0
 while ssh $SSH_OPTS -o ConnectTimeout=5 "$TARGET" true > /dev/null 2>&1; do
   tries=$((tries + 1))

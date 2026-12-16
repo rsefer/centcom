@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host hardening for a headless Pi: NTP, hardware watchdog check, log2ram,
+# Host hardening for a headless host (a Pi or any Debian machine): NTP, hardware watchdog check, log2ram,
 # kernel panic reboot and the self-heal timer.
 # Idempotent. Run on the Pi as the login user (uses sudo). Reboot afterwards
 # so log2ram takes over /var/log.
@@ -14,7 +14,7 @@ fi
 LOG2RAM_SIZE="${LOG2RAM_SIZE:-128M}"
 
 # --- Time sync ---------------------------------------------------------------
-# Pis have no RTC; wrong time breaks TLS, Tailscale key checks and backups.
+# Pis have no RTC and a mini PC may have a flat CMOS battery; wrong time breaks TLS, Tailscale key checks and backups.
 if command -v chronyd > /dev/null 2>&1; then
   echo "chrony is installed; leaving time sync to it."
 else
@@ -30,6 +30,22 @@ fi
 if [ -e /etc/systemd/system.conf.d/10-watchdog.conf ]; then
   sudo rm /etc/systemd/system.conf.d/10-watchdog.conf
   sudo systemctl daemon-reexec
+fi
+# Other hardware (an x86 mini PC) has no such drop-in. Intel chipsets expose the
+# TCO timer as iTCO_wdt, which Debian does not always load; load it at boot and
+# have systemd pet it. Without a watchdog device this does nothing (see report).
+WATCHDOG_DROPIN=/etc/systemd/system.conf.d/20-centcom-watchdog.conf
+if [ ! -e /usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf ]; then
+  if [ ! -e /dev/watchdog ]; then
+    sudo modprobe iTCO_wdt 2> /dev/null || true
+    sleep 1
+  fi
+  if [ -e /dev/watchdog ]; then
+    echo iTCO_wdt | sudo tee /etc/modules-load.d/centcom-watchdog.conf > /dev/null
+    sudo mkdir -p /etc/systemd/system.conf.d
+    printf '[Manager]\nRuntimeWatchdogSec=1min\nRebootWatchdogSec=5min\n' | sudo tee "$WATCHDOG_DROPIN" > /dev/null
+    sudo systemctl daemon-reexec
+  fi
 fi
 
 # --- log2ram -----------------------------------------------------------------

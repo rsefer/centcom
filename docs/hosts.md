@@ -40,15 +40,14 @@ its Compose selection. The existing S3 policy must allow both prefixes. Install 
 host's `.env` is configured, using `make setup-cron`. Future hosts can use
 additional Compose selections and hostnames.
 
-westcom is not a Pi: it is an x86 mini PC running Debian (see [NAS](nas.md)). The same
-provisioning works, but the Raspberry Pi specifics here (SD cards, boot order, `make clone-disk`,
-the Pi 27 W supply) do not apply to it. The hardening step also installs log2ram, which is harmless
-on its NVMe disk.
+westcom is not a Pi: it is an x86 mini PC running Debian. See
+[A host that is not a Raspberry Pi](#a-host-that-is-not-a-raspberry-pi) for how any such machine
+is added, and [NAS](nas.md) for what westcom does.
 
 ## Adding or replacing a host
 
-`make new-host HOST=<name>` turns a freshly flashed Pi into a working host from
-your workstation. It is also how you replace a dead Pi (for example after SD card
+`make new-host HOST=<name>` turns a freshly installed Debian machine (a Raspberry Pi,
+or another machine; see the section after this one) into a working host from your workstation. It is also how you replace a dead Pi (for example after SD card
 or disk failure); a replacement needs no data restore for hosts whose state is
 rebuilt from the repo (eastcom's Pi-hole is refilled by northcom's `pihole-sync`).
 
@@ -58,7 +57,8 @@ Before running it:
    `services.toml`; commit and push to `main`. A replacement already has both.
 2. Flash Raspberry Pi OS Lite with Raspberry Pi Imager, setting a login user,
    your SSH key (or a password) and Wi-Fi/Ethernet. The hostname does not
-   matter; the script sets it.
+   matter; the script sets it. For any other machine, install Debian instead (see
+   [below](#a-host-that-is-not-a-raspberry-pi)).
 3. When replacing a host, delete the old machine in the Tailscale admin
    console first, or the new one registers as `<name>-1`.
 4. Optional: a reusable auth key tagged `tag:centcom` as `TS_AUTHKEY` in `.env`
@@ -67,10 +67,13 @@ Before running it:
 5. The Pi must be able to clone and fetch this repository, as the other hosts do.
 
 Then run `make new-host HOST=eastcom` (add `ADDR=raspberrypi.local` while the Pi
-still has its default name, and `SSH_USER=<login>` if it differs from yours). It:
+still has its default name, and `SSH_USER=<login>` if it differs from yours; a machine
+without mDNS needs its IP as `ADDR`). It:
 
+- runs `scripts/preflight-host.sh` on the machine first and stops before changing anything if
+  it is not Debian, has no `sudo`, runs systemd-less, is root or is too small;
 - clones the repo to `~/centcom` and copies your `.env` (mode 600);
-- runs `scripts/provision-host.sh` on the Pi, which sets the hostname, selects
+- runs `scripts/provision-host.sh` on the machine, which sets the hostname, selects
   the `compose.yaml` symlink, installs Docker and Tailscale, joins the tailnet as
   `tag:centcom` with the exit node and subnet route, records the node's Tailscale
   IP as `TAILSCALE_IP_<HOST>` in `.env`, runs `make harden`, creates `caddy_net`,
@@ -95,6 +98,60 @@ can provide failover; clients select exit nodes separately.
 For manual control, `./scripts/setup.sh --bootstrap-only` installs only Docker and
 Tailscale on a fresh Pi, without deploying services, configuring subnet routes or
 adding the single-host cron jobs. Run it as the intended login user (not root).
+
+## A host that is not a Raspberry Pi
+
+Any Debian machine works: the repo, the Compose files, Tailscale, backups, alerts and the
+provisioning scripts do not depend on a Pi. westcom (a Lenovo ThinkCentre M920q Tiny: i5-8500T,
+16 GB RAM, 256 GB NVMe) is the example; substitute your own name and hardware.
+
+**Requirements.** Debian 12 or 13 on amd64 or arm64 (not Ubuntu: Docker's and log2ram's apt
+repositories are Debian's), systemd, 10 GB free on `/` and 1 GB of RAM or more. The machine must
+reach the internet and be able to `git clone` this repository.
+
+**Installing Debian.**
+
+1. Write the Debian netinst image to a USB stick and boot the machine from it. On a ThinkCentre
+   press F12 for the boot menu. In the BIOS (F1) set the *After Power Loss* option to *Power On*,
+   so the host returns after an outage like the Pis do, and leave any watchdog or TCO timer enabled.
+2. Use the text installer, with the whole NVMe (or SSD) for the system, and at *Software selection*
+   untick every desktop environment and keep only **SSH server** and **standard system utilities**.
+3. Leave the *root password blank* so the installer gives your user `sudo`. With a root password
+   set it does not, and the provisioning cannot run (`preflight` says so, and the fix is
+   `su -c 'apt-get install sudo && usermod -aG sudo <login>'`, then log in again).
+4. Give the machine a DHCP reservation on the router (or a static address) and note its IP: a
+   Debian server install does not answer to `<name>.local`.
+5. Optional: copy your SSH key with `ssh-copy-id <login>@<address>`; otherwise `new-host` asks for
+   the password repeatedly.
+
+**Provisioning.** Add `docker-compose.<name>.yml` and the host to `hosts` in `services.toml`
+(keep the alert watcher host, eastcom, last), push to `main`, then:
+
+```sh
+make new-host HOST=westcom ADDR=192.168.4.50 SSH_USER=<login>
+```
+
+To check the machine first without changing anything, run
+`ssh <login>@<address> sh -s < scripts/preflight-host.sh` from your checkout (or `make preflight`
+on the machine). It reports the OS, architecture, `sudo`, `systemd`, free space, memory,
+`/dev/watchdog` and DNS, and fails only on what would stop provisioning.
+
+**What differs from a Pi.** The provisioning is the same, with these adjustments done for you:
+
+| | Raspberry Pi | Other Debian machine |
+| --- | --- | --- |
+| Packages | git, python3, curl, cron | the same; `cron` is added because a minimal Debian has none and the backup, alert and `@reboot` jobs use it |
+| Watchdog | `/dev/watchdog` and systemd's 1 minute timeout ship with Raspberry Pi OS | `harden-host.sh` loads `iTCO_wdt` (Intel's TCO timer) and enables `RuntimeWatchdogSec=1min`. If `/dev/watchdog` is still absent, the hardening report says so; enable the watchdog in the BIOS. |
+| Boot media | microSD, USB or NVMe; `make clone-disk`, boot order | Whatever the installer used; `clone-disk` refuses a machine without `/boot/firmware`. Back up the machine with `make backup` and reinstall to replace it. |
+| `<name>.local` | answers (Avahi) | does not; pass `ADDR=<ip>` |
+
+Everything else (Tailscale tag, exit node and subnet route, log2ram, the self-heal timer, cron,
+the DNS failover timer on hosts without a Pi-hole) is the same. After the run, do the by-hand
+items it prints, and add the host to Beszel and the Tailscale policy if it needs them.
+
+**Host-specific extras.** Anything beyond the common stack stays out of the shared scripts: a data
+disk, extra packages or a service's prerequisites go in that service's doc. For westcom that is
+the external HDD: see [NAS](nas.md#setting-it-up).
 
 ## Booting from an external disk
 

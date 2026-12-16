@@ -26,8 +26,9 @@ Most failed home NAS setups die the same few ways, and each has a specific defen
 
 ## Hardware and operating system
 
-- Install **Debian** (12 or 13, amd64), not Ubuntu: the setup scripts add Docker's and log2ram's
-  Debian apt repositories. Choose "SSH server" and "standard system utilities" only.
+- Install **Debian** (12 or 13, amd64), not Ubuntu, following
+  [A host that is not a Raspberry Pi](hosts.md#a-host-that-is-not-a-raspberry-pi) (installer choices,
+  BIOS power-on setting, watchdog).
 - Give westcom a DHCP reservation on the router. Time Machine finds it by Bonjour, but a fixed
   address makes `ssh` and troubleshooting simpler.
 - Use a **self-powered** drive or an enclosure with its own supply, and a UASP-capable USB 3
@@ -41,8 +42,8 @@ Most failed home NAS setups die the same few ways, and each has a specific defen
 1. **Provision westcom** like any host: add its Tailscale IP to `.env` as `TAILSCALE_IP_WESTCOM`
    (done for you by the script), then from your workstation
    `make new-host HOST=westcom ADDR=<address> SSH_USER=<login>` (see
-   [Adding or replacing a host](hosts.md#adding-or-replacing-a-host)). The Raspberry Pi parts
-   (boot order, `make clone-disk`) do not apply. Until the disk below exists, the `nas` container
+   [Adding or replacing a host](hosts.md#adding-or-replacing-a-host)), which runs the preflight
+   check first. The Raspberry Pi parts (boot order, `make clone-disk`) do not apply. Until the disk below exists, the `nas` container
    restarts every few seconds with "NAS disk is not mounted"; everything else works.
 2. **Format the disk.** This erases it. Identify it by serial, never `/dev/sdX`, which can change:
    ```sh

@@ -21,7 +21,7 @@ keep the project name `centcom` so named volumes are shared with the full stack.
 
 | Topic | Covers |
 | --- | --- |
-| [Hosts](docs/hosts.md) | The northcom/southcom/westcom/eastcom split, adding or replacing a Pi, booting from an external disk, single-host install |
+| [Hosts](docs/hosts.md) | The northcom/southcom/westcom/eastcom split, adding or replacing a host (Pi or any Debian machine), booting from an external disk, single-host install |
 | [Deploying and rolling back](docs/deploying.md) | `make deploy`, `make check-hosts`, `make rollback` |
 | [Hosts and services registry](docs/registry.md) | `services.toml`, the files generated from it, and the checklist for adding an application |
 | [Dashboard](docs/dashboard.md) | The landing page, Live status and the status agents |
