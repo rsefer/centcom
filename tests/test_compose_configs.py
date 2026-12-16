@@ -27,7 +27,8 @@ class ComposeConfigTests(unittest.TestCase):
                    TAILSCALE_IP_EASTCOM="100.127.122.57",
                    PIHOLE_NORTHCOM_PASSWORD="primary-test",
                    PIHOLE_EASTCOM_PASSWORD="replica-test", VPN_DOMAIN="example.com",
-                   DOOP_POSTGRES_PASSWORD="test-pg-password")
+                   DOOP_POSTGRES_PASSWORD="test-pg-password",
+                   NUTRITION_POSTGRES_PASSWORD="test-nutrition-password")
         result = subprocess.run(
             ["docker", "compose", "--env-file", ".env.sample",
              "-f", "compose.single.yml" if host == "single" else f"docker-compose.{host}.yml",
@@ -105,6 +106,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "DOOP_UPSTREAM": f"{southcom}:18083",
                 "EXECUTOR_UPSTREAM": f"{southcom}:18089",
                 "VAULT_UPSTREAM": f"{southcom}:18088",
+                "NUTRITION_UPSTREAM": f"{southcom}:18091",
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
@@ -117,6 +119,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "DOOP_UPSTREAM": "doop:4400",
                 "EXECUTOR_UPSTREAM": "executor:4400",
                 "VAULT_UPSTREAM": "vaultwarden:80",
+                "NUTRITION_UPSTREAM": "nutrition:3000",
                 "STATUS_NORTHCOM_UPSTREAM": f"{northcom}:18086",
                 "STATUS_SOUTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
@@ -215,6 +218,17 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertEqual({v["source"] for v in doop["volumes"]}, {"doop_data"})
         self.assertEqual({v["source"] for v in services["doop-db"]["volumes"]}, {"doop_pg"})
         self.assertNotIn("ports", services["doop-db"])
+        nutrition = services["nutrition"]
+        self.assertEqual(nutrition["image"], "ghcr.io/duartesantos8/opennutrition:0.3.3")
+        self.assertEqual(nutrition["environment"]["DATABASE_URL"],
+                         "postgres://opennutrition:test-nutrition-password@nutrition-db:5432/opennutrition")
+        self.assertEqual(nutrition["environment"]["APP_URL"], "https://nutrition.example.com")
+        self.assertEqual(nutrition["environment"]["OPENGYM_URL"], "https://gym.example.com")
+        self.assertEqual(nutrition["environment"]["REGISTRATION_OPEN"], "false")
+        self.assertEqual(nutrition["depends_on"]["nutrition-db"]["condition"], "service_healthy")
+        self.assertEqual({v["source"] for v in nutrition["volumes"]}, {"nutrition_data"})
+        self.assertEqual({v["source"] for v in services["nutrition-db"]["volumes"]}, {"nutrition_pg"})
+        self.assertNotIn("ports", services["nutrition-db"])
         executor = services["executor"]
         self.assertEqual(executor["environment"]["BETTER_AUTH_URL"],
                          "https://executor.example.com")
@@ -225,7 +239,8 @@ class ComposeConfigTests(unittest.TestCase):
                          '["https://gym.example.com"]')
         self.assertEqual({v["source"] for v in executor["volumes"]}, {"executor_data"})
         for service in (
-            "beszel", "doop", "excalidraw", "executor", "karakeep", "opengym-app", "rss", "vaultwarden"
+            "beszel", "doop", "excalidraw", "executor", "karakeep", "nutrition", "opengym-app", "rss",
+            "vaultwarden"
         ):
             self.assertIn("100.97.91.90", {p["host_ip"] for p in services[service]["ports"]})
 

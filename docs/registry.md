@@ -12,7 +12,7 @@ The status agent probes its lightweight `/healthz` endpoint, independent of DNS,
 backup and application checks. Karakeep's Chrome probes `/json/version` using
 Bash's TCP support (the image has no curl/wget); Meilisearch probes `/health`.
 Both dependency checks allow 60 seconds for startup. Excalidraw, OpenGym API,
-Pi-hole and Vaultwarden retain their image-provided health checks. Health status
+OpenNutrition, Pi-hole and Vaultwarden retain their image-provided health checks. Health status
 alone does not trigger Docker restarts; the existing self-heal timer restarts
 containers that stay unhealthy for five minutes.
 

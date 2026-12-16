@@ -207,3 +207,22 @@ dashboard = "system"
 container = "beszel:8090"
 placement = [{ host = "southcom", port = 18090 }]
 checks = ["deploy", "failover"]
+
+[services.nutrition]
+title = "OpenNutrition"
+icon = "images/nutrition.svg"
+dashboard = "tools"
+container = "nutrition:3000"
+placement = [{ host = "southcom", port = 18091 }]
+checks = ["deploy", "failover"]
+
+# Postgres holds every account, diary entry and weigh-in; nutrition_data holds only meal photos
+# users chose to keep. Both containers are stopped so the Postgres files are a clean, consistent
+# copy (restorable on the same major version, 17).
+[services.nutrition.backup]
+services = ["nutrition", "nutrition-db"]
+[[services.nutrition.backup.volumes]]
+name = "nutrition_pg"
+expect_files = ["PG_VERSION", "global/pg_control"]
+[[services.nutrition.backup.volumes]]
+name = "nutrition_data"

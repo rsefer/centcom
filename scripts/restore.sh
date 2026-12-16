@@ -20,6 +20,7 @@
 #   docker compose stop karakeep      (for karakeep_data)
 #   docker compose stop doop doop-db  (for doop_data and doop_pg)
 #   docker compose stop executor      (for executor_data)
+#   docker compose stop nutrition nutrition-db  (for nutrition_data and nutrition_pg)
 #
 # karakeep_data: the backup leaves out queue.db (recreated on start) and the
 # Meilisearch index (karakeep_meili is not backed up). After restoring, start

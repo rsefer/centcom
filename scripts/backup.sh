@@ -140,7 +140,7 @@ restart_services() {
 	stopped_services=""
 }
 
-# Applications whose data is plain volumes (openGym, Karakeep, Doop, Executor,
+# Applications whose data is plain volumes (openGym, openNutrition, Karakeep, Doop, Executor,
 # Vaultwarden, and any added later) are listed under `backup` in services.toml: which
 # Compose services own the data, whether to stop them for a consistent copy, which
 # volumes to archive and what to leave out. The plan is one line per application:

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <!-- Apple on the same dark tile as openGym's icon, in its sister accent. -->
+  <rect width="512" height="512" fill="#0c0e12"/>
+  <path fill="#a3e635" d="M256 158c-22-18-52-24-82-12-42 17-62 66-52 120 12 66 56 118 98 118 14 0 24-6 36-6s22 6 36 6c42 0 86-52 98-118 10-54-10-103-52-120-30-12-60-6-82 12z"/>
+  <path fill="#a3e635" d="M262 150c-2-34 14-62 46-76 4 34-10 62-46 76z"/>
+  <path fill="none" stroke="#0c0e12" stroke-width="12" stroke-linecap="round" d="M256 166c0-14 2-26 6-38"/>
+</svg>

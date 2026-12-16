@@ -82,3 +82,25 @@ set it back to `false` and deploy again. Keep signups closed.
 - Configure a client with URL `https://gym.${VPN_DOMAIN}/mcp` and header `Authorization: Bearer ogt_...`. For Claude Code: `claude mcp add --transport http opengym https://gym.${VPN_DOMAIN}/mcp --header "Authorization: Bearer ogt_..."`.
 - The gym host is reachable only over Tailscale. Hosted connectors (claude.ai, ChatGPT) and upstream's OAuth sign-in call from the vendor's servers, so they cannot reach it and are unsupported here. Use a client on a tailnet device, such as Claude Code or Claude Desktop with a local connection. Read results can be sent to the client's AI provider.
 - Check `docker compose ps opengym-mcp` and `docker compose logs opengym-mcp` if a client cannot connect. To verify the route, `curl -i -X POST -H 'Content-Type: application/json' -d '{}' https://gym.${VPN_DOMAIN}/mcp` should return `401` with a JSON error asking for an `ogt_` token. `/mcp/health` is not proxied by `opengym-app` (it only forwards the exact path `/mcp`), so it redirects to the app instead.
+
+## OpenNutrition
+
+[openNutrition](https://github.com/DuarteSantos8/openNutrition) is openGym's sister app: a food, supplement and body-weight tracker with a barcode scanner and a built-in food database (AGPL-3.0). It runs only on southcom, at `https://nutrition.${VPN_DOMAIN}`, from upstream's published images (amd64 and arm64), as two containers: `nutrition` (the app) and `nutrition-db` (Postgres 17).
+
+- The image is pinned to a release (`0.3.3`). To upgrade, set `NUTRITION_VERSION=<new tag>` in `.env` (tags have no leading `v`), read upstream's changelog, take a backup, then run `make reload`. Migrations run when the new container starts. Postgres is on 17; do not change its major version without a dump and restore.
+- Set `NUTRITION_POSTGRES_PASSWORD` in `.env` before the first deploy (`.env.sample` has the generation command; use hex, because it goes into a connection URL). Without it neither container starts, and the rest of the stack is unaffected.
+- Open the site over Tailscale and create the first account: it is always allowed and becomes the admin. After that `REGISTRATION_OPEN` is `false`, so anyone else needs an invite code (Settings > Account > Invites). Set `NUTRITION_REGISTRATION_OPEN=true` only if you want open sign-up. Accounts use passkeys bound to `https://nutrition.${VPN_DOMAIN}`, so changing `VPN_DOMAIN` needs new ones. `LOGIN_REQUIRED` is left on.
+- Load the bundled foods once, after the first start. The app image has no seed tooling, so run upstream's tools image (the same version as the app; it supports arm64) on the stack's network, from the repo directory:
+
+  ```sh
+  docker run --rm --network caddy_net \
+    -e DATABASE_URL="postgres://opennutrition:$(grep '^NUTRITION_POSTGRES_PASSWORD=' .env | cut -d= -f2-)@nutrition-db:5432/opennutrition" \
+    ghcr.io/duartesantos8/opennutrition-tools:0.3.3 npm run db:seed
+  ```
+
+  The seed is small (363 USDA foods and 14 supplement labels). Upstream's [guide to more foods](https://github.com/DuarteSantos8/openNutrition/blob/main/docs/SELF_HOSTING.md#more-foods) (USDA, Swiss tables, Open Food Facts) uses the same image with the same `DATABASE_URL`, plus a mount for the downloaded files. Packaged products come from Open Food Facts on the first scan.
+- Barcode scans query Open Food Facts live, and supplement search queries NIH's DSLD, so the container needs outbound internet. Set `NUTRITION_OFF_USER_AGENT` to a string with your contact, as Open Food Facts asks. The camera and push reminders need HTTPS, which Caddy provides.
+- Meal photo analysis is off (`AI_PROVIDER=none`); the admin can enable a provider in Settings > Photo analysis. Photos are deleted right after analysis unless users choose to keep them.
+- Linking openGym: `OPENGYM_URL` points at `https://gym.${VPN_DOMAIN}`. In openNutrition, Settings > Your data > Connected apps > **Link openGym** shows a code to enter in openGym (Settings > Integrations > Sister apps), which then reads daily totals and body weight. Settings > Your data > openGym does the reverse and reads weigh-ins from openGym with a pairing code from its **Pair the mobile app**. Both are read-only and need the other server to be reachable from the browser or server making the call; both are on the tailnet.
+- The container is limited to 1 GB and Postgres to 512 MB; upstream publishes no minimum, so watch them in Beszel on first use.
+- Backups stop `nutrition` and `nutrition-db` briefly each night, then archive the `nutrition_pg` (everything: accounts, diary, weights) and `nutrition_data` (only meal photos users chose to keep) volumes. Restore with `docker compose stop nutrition nutrition-db`, `./scripts/restore.sh nutrition_pg.tar.gz`, `./scripts/restore.sh nutrition_data.tar.gz`, then `docker compose up -d`. Each user can also export their own data as JSON (Settings).
