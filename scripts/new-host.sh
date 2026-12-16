@@ -47,7 +47,7 @@ remote() {
 
 echo "==> Connecting to $TARGET"
 remote true ||
-  { echo "Cannot SSH to $TARGET. A Debian server install has no mDNS, so pass its IP: make new-host HOST=$HOST ADDR=<ip> SSH_USER=<login>" >&2; exit 1; }
+  { echo "Cannot SSH to $TARGET. If it runs a plain Debian install it has no mDNS responder (Avahi), so pass its IP: make new-host HOST=$HOST ADDR=<ip> SSH_USER=<login>" >&2; exit 1; }
 
 echo "==> Preflight"
 remote sh -s < scripts/preflight-host.sh || { echo "Fix the problems above, then rerun." >&2; exit 1; }

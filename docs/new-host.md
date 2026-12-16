@@ -79,7 +79,7 @@ and `new-host` refuses it.
    machine takes it. A fixed address makes every later step predictable.
 2. **Copy your key:** `ssh-copy-id <login>@<address>`. Without it `new-host` asks for the password
    at every step and `make deploy` (which is non-interactive) cannot reach the host.
-3. **Tell SSH how to find it.** Debian does not answer to `<name>.local`, but the deploy, drift
+3. **Tell SSH how to find it.** A plain Debian install has no Avahi, so it does not answer to `<name>.local`, but the deploy, drift
    check and Tailscale IP sync scripts connect to `<name>.local`. Add to `~/.ssh/config` on the
    workstation (and on any other machine that runs them):
 

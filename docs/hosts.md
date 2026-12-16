@@ -131,7 +131,7 @@ on the machine). It reports the OS, architecture, `sudo`, `systemd`, free space,
 | Packages | git, python3, curl, cron | the same; `cron` is added because a minimal Debian has none and the backup, alert and `@reboot` jobs use it |
 | Watchdog | `/dev/watchdog` and systemd's 1 minute timeout ship with Raspberry Pi OS | `harden-host.sh` loads `iTCO_wdt` (Intel's TCO timer) and enables `RuntimeWatchdogSec=1min`. If `/dev/watchdog` is still absent, the hardening report says so; enable the watchdog in the BIOS. |
 | Boot media | microSD, USB or NVMe; `make clone-disk`, boot order | Whatever the installer used; `clone-disk` refuses a machine without `/boot/firmware`. Back up the machine with `make backup` and reinstall to replace it. |
-| `<name>.local` | answers (Avahi) | does not; pass `ADDR=<ip>` |
+| `<name>.local` | answers (Raspberry Pi OS ships Avahi) | does not unless you install `avahi-daemon`; pass `ADDR=<ip>` |
 
 Everything else (Tailscale tag, exit node and subnet route, log2ram, the self-heal timer, cron,
 the DNS failover timer on hosts without a Pi-hole) is the same. After the run, do the by-hand
