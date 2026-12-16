@@ -109,23 +109,11 @@ provisioning scripts do not depend on a Pi. westcom (a Lenovo ThinkCentre M920q 
 repositories are Debian's), systemd, 10 GB free on `/` and 1 GB of RAM or more. The machine must
 reach the internet and be able to `git clone` this repository.
 
-**Installing Debian.**
+**Installing Debian and getting to `make new-host`:** follow [New host from scratch](new-host.md);
+it covers the installer choices, the BIOS power setting, the `sudo` trap, address reservation and
+the SSH setup this repo's scripts expect.
 
-1. Write the Debian netinst image to a USB stick and boot the machine from it. On a ThinkCentre
-   press F12 for the boot menu. In the BIOS (F1) set the *After Power Loss* option to *Power On*,
-   so the host returns after an outage like the Pis do, and leave any watchdog or TCO timer enabled.
-2. Use the text installer, with the whole NVMe (or SSD) for the system, and at *Software selection*
-   untick every desktop environment and keep only **SSH server** and **standard system utilities**.
-3. Leave the *root password blank* so the installer gives your user `sudo`. With a root password
-   set it does not, and the provisioning cannot run (`preflight` says so, and the fix is
-   `su -c 'apt-get install sudo && usermod -aG sudo <login>'`, then log in again).
-4. Give the machine a DHCP reservation on the router (or a static address) and note its IP: a
-   Debian server install does not answer to `<name>.local`.
-5. Optional: copy your SSH key with `ssh-copy-id <login>@<address>`; otherwise `new-host` asks for
-   the password repeatedly.
-
-**Provisioning.** Add `docker-compose.<name>.yml` and the host to `hosts` in `services.toml`
-(keep the alert watcher host, eastcom, last), push to `main`, then:
+**Provisioning**, once the repo side and the machine are ready:
 
 ```sh
 make new-host HOST=westcom ADDR=192.168.4.50 SSH_USER=<login>

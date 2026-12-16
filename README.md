@@ -28,6 +28,7 @@ keep the project name `centcom` so named volumes are shared with the full stack.
 | [Networking, DNS and TLS](docs/networking.md) | Pi-hole sync, Tailscale policy, DNS failover, DNS records, certificates |
 | [Resilience and recovery](docs/resilience.md) | Break glass, host hardening, self-healing, email alerts, power outages, proxy failover, outage drills |
 | [Backups](docs/backups.md) | What is backed up, S3 setup, restoring |
+| [New host from scratch](docs/new-host.md) | Bare machine to `make new-host`: repo changes, OS install, SSH, verification |
 | [NAS](docs/nas.md) | The Time Machine NAS on westcom: reliability design, disk setup, using and operating it |
 | [Applications](docs/applications.md) | Vaultwarden, Doop, Executor, Beszel, Excalidraw, openGym |
 
