@@ -1,4 +1,4 @@
-// Tailnet policy for the centcom Pis (northcom, southcom, eastcom).
+// Tailnet policy for the centcom hosts (northcom, southcom, westcom, eastcom).
 // Applied with `make policy-apply`. This file is the whole tailnet policy, so
 // it also carries the pre-existing entries for other devices.
 //
@@ -10,6 +10,7 @@
 //   53 tcp/udp   Pi-hole DNS (northcom, eastcom)
 //   80, 443      Caddy (northcom primary, southcom standby); 443/udp is HTTP/3
 //   22           sshd
+//   445          SMB for Time Machine (westcom NAS), members only; Macs on the LAN do not use Tailscale
 //   18081-18084  southcom apps (incl. Doop on 18083), read directly by the other Caddy
 //   18087        southcom Karakeep, read directly by the other Caddy
 //   18088        southcom Vaultwarden, read directly by the other Caddy
@@ -65,6 +66,13 @@
 			"src": ["autogroup:member", "autogroup:tagged"],
 			"dst": ["tag:centcom"],
 			"ip":  ["tcp:80", "tcp:443", "udp:443"],
+		},
+		// Members -> the NAS (westcom). Only westcom listens on 445; the grant names the tag
+		// because the node is tagged tag:centcom like the others.
+		{
+			"src": ["autogroup:member"],
+			"dst": ["tag:centcom"],
+			"ip":  ["tcp:445"],
 		},
 		// Admin only: SSH, plus the app, status and Beszel ports that bypass Caddy.
 		{
@@ -144,20 +152,20 @@
 		{
 			// Rob's MacBook (admin)
 			"src":    "100.82.246.100",
-			"accept": ["tag:centcom:22", "tag:centcom:53", "tag:centcom:443", "tag:centcom:18081", "ai:443"],
+			"accept": ["tag:centcom:22", "tag:centcom:53", "tag:centcom:443", "tag:centcom:445", "tag:centcom:18081", "ai:443"],
 			"deny":   ["tag:centcom:3306", "tag:centcom:45876"],
 		},
 		{
 			// Kathryn's MacBook Air (member, not admin)
 			"src":    "100.64.225.122",
-			"accept": ["tag:centcom:53", "tag:centcom:443"],
+			"accept": ["tag:centcom:53", "tag:centcom:443", "tag:centcom:445"],
 			"deny":   ["tag:centcom:22", "tag:centcom:18081", "tag:centcom:18090"],
 		},
 		{
 			"src":    "tag:centcom",
 			// 53 is allowed because autogroup:tagged (DNS grant) includes the Pis.
 			"accept": ["tag:centcom:53", "tag:centcom:18081", "tag:centcom:18085", "tag:centcom:18088", "tag:centcom:45876", "ai:443"],
-			"deny":   ["tag:centcom:22", "tag:centcom:3306", "ai:22"],
+			"deny":   ["tag:centcom:22", "tag:centcom:445", "tag:centcom:3306", "ai:22"],
 		},
 	],
 }

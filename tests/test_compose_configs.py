@@ -25,6 +25,7 @@ class ComposeConfigTests(unittest.TestCase):
         env = dict(os.environ, TAILSCALE_IP_NORTHCOM="100.73.192.117",
                    TAILSCALE_IP_SOUTHCOM="100.97.91.90",
                    TAILSCALE_IP_EASTCOM="100.127.122.57",
+                   TAILSCALE_IP_WESTCOM="100.64.0.30", NAS_PASSWORD="nas-test-password",
                    PIHOLE_NORTHCOM_PASSWORD="primary-test",
                    PIHOLE_EASTCOM_PASSWORD="replica-test", VPN_DOMAIN="example.com",
                    DOOP_POSTGRES_PASSWORD="test-pg-password")
@@ -95,7 +96,7 @@ class ComposeConfigTests(unittest.TestCase):
 
     def test_caddy_upstreams_resolve_per_host(self):
         southcom, eastcom = "100.97.91.90", "100.127.122.57"
-        northcom = "100.73.192.117"
+        northcom, westcom = "100.73.192.117", "100.64.0.30"
         expected = {
             "northcom": {
                 "PIHOLE_UPSTREAM": "pihole:80", "RSS_UPSTREAM": f"{southcom}:18084",
@@ -107,6 +108,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "VAULT_UPSTREAM": f"{southcom}:18088",
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",
+                "STATUS_WESTCOM_UPSTREAM": f"{westcom}:18086",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
             },
             "southcom": {
@@ -119,6 +121,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "VAULT_UPSTREAM": "vaultwarden:80",
                 "STATUS_NORTHCOM_UPSTREAM": f"{northcom}:18086",
                 "STATUS_SOUTHCOM_UPSTREAM": "status-agent:8080",
+                "STATUS_WESTCOM_UPSTREAM": f"{westcom}:18086",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
             },
         }
@@ -128,13 +131,13 @@ class ComposeConfigTests(unittest.TestCase):
                              upstreams, host)
 
     def test_status_agents_mount_the_service_registry(self):
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "westcom", "eastcom"):
             targets = {v["target"] for v in
                        self.config(host)["services"]["status-agent"]["volumes"]}
             self.assertTrue({"/app/services.py", "/app/services.toml"} <= targets, host)
 
     def test_status_agents_receive_registry_derived_resolvers_and_proxy_roles(self):
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "westcom", "eastcom"):
             environment = self.config(host)["services"]["status-agent"]["environment"]
             self.assertEqual(json.loads(environment["DNS_RESOLVERS"]), {
                 "primary": "100.73.192.117", "secondary": "100.127.122.57",
@@ -143,7 +146,7 @@ class ComposeConfigTests(unittest.TestCase):
             self.assertEqual(environment["DNS_STANDBY_PROXY"], "100.97.91.90")
 
     def test_status_agents_mount_selfheal_state_read_only(self):
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "westcom", "eastcom"):
             volumes = {v["target"]: v for v in
                        self.config(host)["services"]["status-agent"]["volumes"]}
             self.assertEqual(volumes["/selfheal"]["source"], "/var/lib/centcom-selfheal", host)
@@ -168,6 +171,47 @@ class ComposeConfigTests(unittest.TestCase):
             {p["host_ip"] for p in config["services"]["status-agent"]["ports"]},
             {"100.127.122.57"},
         )
+
+    def test_westcom_runs_the_nas_on_the_host_network_behind_a_disk_guard(self):
+        config = self.config("westcom")
+        self.assertEqual(set(config["services"]), {"nas", "beszel-agent", "status-agent"})
+        nas = config["services"]["nas"]
+        # mDNS needs the host's network; nothing may be published or proxied.
+        self.assertEqual(nas["network_mode"], "host")
+        self.assertNotIn("ports", nas)
+        self.assertNotIn("networks", nas)
+        # A dated tag, never a floating one: SMB behaviour must not change under a backup.
+        self.assertRegex(nas["image"], r"^mbentley/timemachine:smb-\d{8}$")
+        # The disk root is mounted without letting Compose create it, and the entrypoint
+        # refuses to start without the marker file.
+        (volume,) = nas["volumes"]
+        self.assertEqual((volume["source"], volume["target"]), ("/mnt/nas", "/nas"))
+        self.assertIs(volume["bind"]["create_host_path"], False)
+        self.assertIn("/nas/.centcom-nas", " ".join(nas["entrypoint"]))
+        self.assertIn("/entrypoint.sh", " ".join(nas["entrypoint"]))
+        self.assertEqual(nas["command"], ["s6-svscan", "/etc/s6"])
+        self.assertEqual(nas["environment"]["PASSWORD"], "nas-test-password")
+        self.assertEqual(nas["environment"]["VOLUME_SIZE_LIMIT"], "3 T")
+        self.assertEqual(nas["environment"]["SHARE_PATH"], "/nas/timemachine")
+        health = nas["healthcheck"]
+        self.assertIn("/nas/.centcom-nas", " ".join(health["test"]))
+        self.assertIn("start_period", health)
+        self.assertIn("start_interval", health)
+        self.assertEqual(config["services"]["beszel-agent"]["environment"]["LISTEN"],
+                         "100.64.0.30:45876")
+        status = config["services"]["status-agent"]
+        self.assertEqual(status["environment"]["STATUS_HOST"], "westcom")
+        self.assertEqual({p["host_ip"] for p in status["ports"]}, {"100.64.0.30"})
+
+    def test_nas_needs_a_password(self):
+        env = {k: v for k, v in os.environ.items() if k != "NAS_PASSWORD"}
+        env.update(TAILSCALE_IP_NORTHCOM="100.73.192.117", TAILSCALE_IP_WESTCOM="100.64.0.30",
+                   VPN_DOMAIN="example.com")
+        result = subprocess.run(
+            ["docker", "compose", "--env-file", "/dev/null", "-f", "docker-compose.westcom.yml",
+             "config"], cwd=ROOT, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NAS_PASSWORD", result.stderr)
 
     def test_southcom_reuses_service_paths_and_binds_to_tailnet(self):
         config = self.config("southcom")

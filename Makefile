@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: new-host provision preflight policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services check-nas sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -8,13 +8,16 @@ help: ## Show available targets
 setup: ## Install Docker and cron jobs on the host (run on the Pi)
 	./scripts/setup.sh
 
-new-host: ## Provision a fresh Pi as a centcom host over SSH: make new-host HOST=eastcom [ADDR=raspberrypi.local] [SSH_USER=pi]
+new-host: ## Provision a fresh Debian machine (Pi or x86) as a centcom host over SSH: make new-host HOST=eastcom [ADDR=raspberrypi.local] [SSH_USER=pi]
 	SSH_USER="$(SSH_USER)" ./scripts/new-host.sh "$(HOST)" $(ADDR)
 
-provision: ## Turn this Pi into a centcom host (run on the Pi): make provision HOST=eastcom [REBOOT=1]
+preflight: ## Check that this machine can become a centcom host (run on it, before provisioning)
+	sh scripts/preflight-host.sh
+
+provision: ## Turn this machine into a centcom host (run on it): make provision HOST=eastcom [REBOOT=1]
 	./scripts/provision-host.sh "$(HOST)" $(if $(REBOOT),--reboot)
 
-harden: ## Enable NTP, watchdog, log2ram and the self-heal timer (run on the Pi, then reboot)
+harden: ## Enable NTP, watchdog, log2ram and the self-heal timer (run on the host, then reboot)
 	./scripts/harden-host.sh
 
 clone-disk: ## Clone this Pi onto an external boot disk, erasing it (run on the Pi): make clone-disk DISK=/dev/disk/by-id/usb-... [YES=1]
@@ -49,6 +52,9 @@ beszel-monitors: ## Add missing Beszel network monitors for services.toml (run o
 
 check-services: ## Check DNS and service URLs without changing the stack
 	python3 scripts/check-services.py
+
+check-nas: ## Check the NAS disk and container (run on westcom; use sudo for SMART)
+	sh scripts/check-nas.sh
 
 policy-diff: ## Show how the live Tailscale policy differs from tailscale/policy.hujson (read-only)
 	python3 scripts/tailscale-policy.py diff
