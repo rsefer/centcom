@@ -1,0 +1,63 @@
+# OpenNutrition (https://github.com/DuarteSantos8/openNutrition): food, supplement and
+# body-weight tracker, sister app of openGym (AGPL-3.0). Upstream publishes multi-arch
+# images (amd64 and arm64) tagged by release without a leading v.
+# Two containers: the app (kept meal photos in nutrition_data, only if users choose to
+# keep them) and Postgres (nutrition_pg), which holds everything else. Both volumes are
+# backed up; see docs/applications.md. The Postgres password comes from .env (see
+# .env.sample); with it unset both containers refuse to start, without affecting the
+# rest of the stack. To upgrade, change the image tag (and read upstream's CHANGELOG):
+# migrations run when the new container starts.
+services:
+  nutrition:
+    extends:
+      file: ../common/compose.yaml
+      service: networked-service
+    image: ghcr.io/duartesantos8/opennutrition:${NUTRITION_VERSION:-0.3.3}
+    container_name: nutrition
+    environment:
+      DATABASE_URL: postgres://opennutrition:${NUTRITION_POSTGRES_PASSWORD}@nutrition-db:5432/opennutrition
+      APP_URL: https://nutrition.${VPN_DOMAIN}
+      TRUST_PROXY: "true"
+      # The first account is always allowed and becomes the admin. After that new people
+      # need an invite code (Settings > Account > Invites).
+      REGISTRATION_OPEN: ${NUTRITION_REGISTRATION_OPEN:-false}
+      # Offered when linking body weight from openGym; also the browser origin allowed to
+      # read the nutrition summary.
+      OPENGYM_URL: https://gym.${VPN_DOMAIN}
+      # Open Food Facts asks every app to identify itself with a contact.
+      OFF_USER_AGENT: ${NUTRITION_OFF_USER_AGENT:-openNutrition/0.3 (self-hosted)}
+    volumes:
+      - nutrition_data:/data
+    depends_on:
+      nutrition-db:
+        condition: service_healthy
+    mem_limit: 1g
+    # The image already defines a /api/v1/health HEALTHCHECK (30s interval, 30s start period).
+
+  nutrition-db:
+    extends:
+      file: ../common/compose.yaml
+      service: networked-service
+    image: postgres:17-alpine
+    container_name: nutrition-db
+    environment:
+      POSTGRES_USER: opennutrition
+      POSTGRES_PASSWORD: ${NUTRITION_POSTGRES_PASSWORD}
+      POSTGRES_DB: opennutrition
+    volumes:
+      - nutrition_pg:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opennutrition -d opennutrition"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  nutrition_data:
+  nutrition_pg:
+
+networks:
+  caddy_net:
+    external: true
