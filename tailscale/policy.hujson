@@ -17,6 +17,7 @@
 //   18085        eastcom Pi-hole admin API (Caddy, Nebula Sync)
 //   18086        status agent on every host
 //   18090        Beszel hub (southcom)
+//   18091        southcom OpenNutrition, read directly by the other Caddy
 //   45876        Beszel agent (hub -> northcom, eastcom)
 {
 	"tagOwners": {
@@ -76,7 +77,7 @@
 		{
 			"src": ["tag:centcom"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:18081-18089", "tcp:18090", "tcp:45876"],
+			"ip":  ["tcp:18081-18091", "tcp:45876"],
 		},
 		// Caddy -> tailnet HTTPS machines it proxies.
 		{
