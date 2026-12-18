@@ -11,6 +11,9 @@ running container image IDs, then reports drift:
 * containers created from an older Compose config than the checked-out files
 * anything `docker compose up -d` would still change (a dry run, so stale
   images and other changes Compose itself detects are covered)
+* containers running an older image than their tag now points at (a pull or
+  build moved the tag but the container was never recreated; the dry run does
+  not notice this)
 * services that are missing, stopped, or no longer in the config
 * the same image reference resolving to different registry digests per host
 """
@@ -47,7 +50,7 @@ rm -f "$errors"
 ids=$(docker ps -aq --filter label=com.docker.compose.project=centcom \
 	--filter label=com.docker.compose.oneoff=False 2>/dev/null || true)
 if [ -n "$ids" ]; then
-	docker inspect --format 'container|{{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.config-hash"}}|{{.Config.Image}}|{{.State.Status}}|{{.Name}}' $ids
+	docker inspect --format 'container|{{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.config-hash"}}|{{.Config.Image}}|{{.State.Status}}|{{.Image}}|{{.Name}}' $ids
 	docker inspect --format '{{.Config.Image}}' $ids | sort -u | while read -r ref; do
 		docker image inspect --format "image|$ref|{{.Id}}|{{range .RepoDigests}}{{.}},{{end}}" "$ref" 2>/dev/null || true
 	done
@@ -68,8 +71,8 @@ def parse(output):
             report["dirty"] = int(fields[0])
         elif kind == "confighash" and len(fields) == 2:
             report["hashes"][fields[0]] = fields[1]
-        elif kind == "container" and len(fields) == 5:
-            container = dict(zip(("service", "hash", "ref", "state", "name"), fields))
+        elif kind == "container" and len(fields) == 6:
+            container = dict(zip(("service", "hash", "ref", "state", "image", "name"), fields))
             container["name"] = container["name"].lstrip("/")
             report["containers"].append(container)
         elif kind == "plan" and len(fields) == 2:
@@ -124,6 +127,12 @@ def analyze(reports, expected_head=None, branch="main", expected_links=None):
             if container["hash"] != wanted:
                 problems.append(f"{host}: {service} was created from an older Compose "
                                 "config (recreate it)")
+                flagged.add(service)
+        for service, container in sorted(containers.items()):
+            tag_id = report["images"].get(container["ref"], {}).get("id")
+            if service not in flagged and tag_id and container["image"] != tag_id:
+                problems.append(f"{host}: {service} is running an older image than "
+                                f"{container['ref']} (run make reload)")
                 flagged.add(service)
         if report["hashes"]:
             for service in sorted(set(containers) - set(report["hashes"])):

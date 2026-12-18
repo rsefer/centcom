@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Report container images that are behind, without changing anything.
+
+Run from your workstation (like check-hosts.py). For each host it lists the
+images of the running centcom containers and asks the image's registry which
+digest the tag points at now. Two kinds of lag are reported:
+
+* a newer build of the same tag exists (floating tags such as `latest`, and
+  rebuilt base images such as `postgres:17-alpine`): `make deploy` pulls it
+* a newer upstream release than the pinned version, for the images listed in
+  UPSTREAM below (looked up from GitHub releases): bump the pin by hand
+
+Images built on the host (named centcom/... or centcom-...: Caddy, Doop) have no
+registry, so only the upstream check applies to them. An unreachable registry or GitHub is reported
+as "could not check", not as a problem. Set GITHUB_TOKEN to raise GitHub's
+60 requests an hour limit. Exits 1 when something is behind.
+
+    check-images.py [host|all]
+"""
+
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Pinned image name -> (GitHub repository, pattern for release tags that apply,
+# whose group 1 is the version as it appears in the image tag).
+UPSTREAM = {
+    "ghcr.io/usefulsoftwareco/executor-selfhost": ("usefulsoftwareco/executor", r"^executor@(2\..+)$"),
+    "centcom-doop": ("doop-design/doop", r"^v(\d.*)$"),
+    "getmeili/meilisearch": ("meilisearch/meilisearch", r"^v(\d.*)$"),
+    "vaultwarden/server": ("dani-garcia/vaultwarden", r"^(\d.*)$"),
+    "ghcr.io/lovelaze/nebula-sync": ("lovelaze/nebula-sync", r"^v(\d.*)$"),
+    "ghcr.io/duartesantos8/opennutrition": ("DuarteSantos8/openNutrition", r"^v(\d.*)$"),
+}
+
+# Images the stack builds itself (centcom/caddy-route53, centcom-doop) have no registry.
+BUILT_ON_HOST = ("centcom/", "centcom-")
+
+VERSION = re.compile(r"\d+(?:\.\d+)*(?:-[0-9A-Za-z.]+)?")
+
+REMOTE = r"""
+set -u
+ids=$(docker ps -q --filter label=com.docker.compose.project=centcom 2>/dev/null || true)
+if [ -z "$ids" ]; then echo "error|no running centcom containers"; exit 0; fi
+docker inspect --format '{{.Config.Image}}' $ids </dev/null | sort -u | while read -r ref; do
+	local_digests=$(docker image inspect --format '{{range .RepoDigests}}{{.}},{{end}}' "$ref" </dev/null 2>/dev/null || true)
+	remote=$(timeout 60 docker buildx imagetools inspect "$ref" </dev/null 2>/dev/null | awk '/^Digest:/ { print $2; exit }')
+	echo "image|$ref|$local_digests|$remote"
+done
+"""
+
+
+def load_check_hosts():
+    spec = importlib.util.spec_from_file_location("check_hosts", ROOT / "scripts" / "check-hosts.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def parse(output):
+    report = {"images": {}, "errors": []}
+    for line in output.splitlines():
+        kind, _, rest = line.partition("|")
+        fields = rest.split("|")
+        if kind == "image" and len(fields) == 3:
+            local = {d.split("@", 1)[-1] for d in fields[1].split(",") if d}
+            report["images"][fields[0]] = {"local": local, "remote": fields[2]}
+        elif kind == "error":
+            report["errors"].append(rest)
+    return report
+
+
+def split_ref(ref):
+    """Return (name, tag) for an image reference; the tag is "" when absent."""
+    name, sep, tag = ref.rpartition(":")
+    if not sep or "/" in tag:
+        return ref, ""
+    return name, tag
+
+
+def pinned_version(ref):
+    name, tag = split_ref(ref)
+    match = VERSION.search(tag)
+    return name, match.group(0) if match else None
+
+
+def latest_release(releases, pattern, allow_prerelease):
+    """The newest release tag's version matching pattern, or None."""
+    for release in releases:
+        if release.get("draft") or (release.get("prerelease") and not allow_prerelease):
+            continue
+        match = re.match(pattern, release.get("tag_name", ""))
+        if match:
+            return match.group(1)
+    return None
+
+
+def fetch_releases(repo):
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/releases?per_page=30",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "check-images"})
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def analyze(reports, releases):
+    """Return (newer_builds, behind_upstream, unchecked) lists of messages.
+
+    releases maps a GitHub repository to its release list, or None when it
+    could not be fetched.
+    """
+    builds, behind, unchecked = [], [], []
+    seen = set()
+    for host, report in sorted(reports.items()):
+        if "unreachable" in report:
+            unchecked.append(f"{host}: unreachable ({report['unreachable']})")
+            continue
+        for error in report["errors"]:
+            unchecked.append(f"{host}: {error}")
+        for ref, image in sorted(report["images"].items()):
+            if image["local"] and not ref.startswith(BUILT_ON_HOST):
+                if not image["remote"]:
+                    unchecked.append(f"{host}: {ref} (registry did not answer)")
+                elif image["remote"] not in image["local"]:
+                    builds.append(f"{host}: {ref} has a newer build in its registry")
+            name, version = pinned_version(ref)
+            if name not in UPSTREAM or not version or (name, version) in seen:
+                continue
+            seen.add((name, version))
+            repo, pattern = UPSTREAM[name]
+            if releases.get(repo) is None:
+                unchecked.append(f"{name}: GitHub releases for {repo} not available")
+                continue
+            latest = latest_release(releases[repo], pattern, allow_prerelease="-" in version)
+            if latest is None:
+                unchecked.append(f"{name}: no release of {repo} matches {pattern}")
+            elif latest != version:
+                behind.append(f"{name}: pinned {version}, upstream has {latest} (github.com/{repo}/releases)")
+    return builds, behind, unchecked
+
+
+def collect(hosts, host, target):
+    try:
+        result = subprocess.run(hosts.connect(host, target), input=REMOTE, capture_output=True,
+                                text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"unreachable": str(error)}
+    if result.returncode != 0:
+        return {"unreachable": (result.stderr.strip().splitlines() or ["ssh failed"])[-1]}
+    return parse(result.stdout)
+
+
+def main(argv):
+    hosts = load_check_hosts()
+    target = argv[1] if len(argv) > 1 else "all"
+    if target != "all" and not hosts.SAFE_NAME.match(target):
+        print("Invalid host", file=sys.stderr)
+        return 2
+    names = hosts.discover_hosts() if target == "all" else [target]
+    if not names:
+        print("No host Compose files found.", file=sys.stderr)
+        return 2
+    reports = {}
+    for host in names:
+        print(f"Checking {host}", file=sys.stderr)
+        reports[host] = collect(hosts, host, target)
+
+    releases = {}
+    for ref in {ref for r in reports.values() for ref in r.get("images", {})}:
+        name, version = pinned_version(ref)
+        if name in UPSTREAM and version and UPSTREAM[name][0] not in releases:
+            repo = UPSTREAM[name][0]
+            print(f"Checking releases of {repo}", file=sys.stderr)
+            try:
+                releases[repo] = fetch_releases(repo)
+            except (OSError, ValueError):
+                releases[repo] = None
+
+    builds, behind, unchecked = analyze(reports, releases)
+    count = sum(len(r.get("images", {})) for r in reports.values())
+    print(f"Checked {count} images on {len(reports)} host(s).")
+    for title, lines in (("Newer build of the same tag (make deploy pulls it)", builds),
+                         ("Newer upstream release than the pinned version", behind),
+                         ("Could not check", unchecked)):
+        if lines:
+            print(f"\n{title}:")
+            for line in lines:
+                print(f"  - {line}")
+    if not builds and not behind:
+        print("Everything is up to date." if not unchecked else "Nothing is known to be behind.")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

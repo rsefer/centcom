@@ -15,8 +15,8 @@ dirty|0
 symlink|docker-compose.eastcom.yml
 confighash|pihole|h1
 confighash|beszel-agent|h2
-container|pihole|h1|pihole/pihole:latest|running|/pihole
-container|beszel-agent|h2|henrygd/beszel-agent:latest|running|/centcom-beszel-agent-1
+container|pihole|h1|pihole/pihole:latest|running|sha256:one|/pihole
+container|beszel-agent|h2|henrygd/beszel-agent:latest|running|sha256:two|/centcom-beszel-agent-1
 image|pihole/pihole:latest|sha256:one|pihole/pihole@sha256:aaa,
 image|henrygd/beszel-agent:latest|sha256:two|henrygd/beszel-agent@sha256:bbb,
 """ % HEAD
@@ -67,6 +67,21 @@ class CheckHostsTests(unittest.TestCase):
         self.assertIn("2 uncommitted", text)
         self.assertIn("branch dev", text)
         self.assertIn("compose.yaml -> docker-compose.eastcom.yml", text)
+
+    def test_container_on_older_image_than_its_tag(self):
+        parsed = report()
+        parsed["images"]["pihole/pihole:latest"]["id"] = "sha256:newer"
+        problems = self.analyze({"eastcom": parsed})
+        self.assertEqual(problems, ["eastcom: pihole is running an older image than "
+                                    "pihole/pihole:latest (run make reload)"])
+
+    def test_older_image_is_not_reported_twice(self):
+        parsed = report()
+        parsed["images"]["pihole/pihole:latest"]["id"] = "sha256:newer"
+        parsed["hashes"]["pihole"] = "changed"
+        problems = self.analyze({"eastcom": parsed})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("older Compose config", problems[0])
 
     def test_stale_config_hash(self):
         parsed = report()

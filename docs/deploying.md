@@ -43,7 +43,31 @@ config. A stale config hash or a pending change means the host needs
 are not compared by digest across hosts, and hashes assume the same
 `COMPOSE_PROFILES` as the `.env` on the host. The command exits non-zero when
 drift is found. `make check-hosts HOST=northcom.local` checks one SSH host, and
-skips the symlink expectation like `make deploy`.
+skips the symlink expectation like `make deploy`. It also flags a container
+still running an older image than its tag points at; Compose's dry run does not
+notice that, and `make reload` recreates such containers.
+
+### Checking for outdated images
+
+`make check-images` (read-only, from your workstation) asks each image's registry
+which digest the tag points at now and lists the images with a newer build, such
+as a rebuilt `postgres:17-alpine` or anything on `latest`; `make deploy` pulls
+those. For the pinned images in `UPSTREAM` in `scripts/check-images.py` (Executor,
+Doop, Meilisearch, Vaultwarden, nebula-sync, OpenNutrition) it also compares the
+pinned version with the newest upstream GitHub release, which you then bump by
+hand. Locally built images (Caddy, Doop) have no registry digest, so only the
+release check applies to them. Add an entry to `UPSTREAM` when you pin a new
+application. An unreachable registry or GitHub is listed as "could not check", and
+`GITHUB_TOKEN` raises GitHub's 60 requests an hour limit. The command exits 1 when
+something is behind. `make check-images HOST=northcom.local` checks one SSH host.
+
+### Disk cleanup
+
+`make reload` (so every deploy) ends by deleting images that the pull or build
+left untagged and build cache unused for a week (`docker image prune -f`,
+`docker builder prune --filter until=168h -f`). It keeps tagged images, including
+the `aws-cli` and `alpine` images the backup job runs and pinned versions an
+earlier release used. A prune failure only warns, and a rollback prunes nothing.
 
 ### New `.env` keys
 
@@ -89,7 +113,8 @@ as deploy, checking every host before changing any. It then runs
   deployed since this feature was added).
 - A rollback restores configuration and code only. It runs `reload.sh` with
   `RELOAD_SKIP_PULL=1`, so it does not pull images, and containers keep whatever
-  image version they already have. Images tagged `latest` are not reverted;
+  image version they already have, and it neither recreates containers whose tag
+  has since moved nor prunes images. Images tagged `latest` are not reverted;
   pin the version in Compose to roll an application back. Data volumes are
   never touched, so if a release migrated data, restore the snapshot from
   `make deploy BACKUP=1` (see [Backing up first](#backing-up-first)).
