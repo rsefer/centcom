@@ -213,7 +213,7 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertEqual(doop["environment"]["DATABASE_URL"],
                          "postgres://doop:test-pg-password@doop-db:5432/doop")
         self.assertEqual(doop["build"]["context"],
-                         "https://github.com/doop-design/doop.git#v0.16.0")
+                         "https://github.com/doop-design/doop.git#v0.19.0")
         self.assertEqual(doop["depends_on"]["doop-db"]["condition"], "service_healthy")
         self.assertEqual({v["source"] for v in doop["volumes"]}, {"doop_data"})
         self.assertEqual({v["source"] for v in services["doop-db"]["volumes"]}, {"doop_pg"})
@@ -233,7 +233,7 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertEqual(executor["environment"]["BETTER_AUTH_URL"],
                          "https://executor.example.com")
         self.assertEqual(executor["image"],
-                         "ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.80")
+                         "ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.94")
         self.assertEqual(executor["environment"]["EXECUTOR_APPS_ALLOW_PRIVATE_FETCH"], "true")
         self.assertEqual(executor["environment"]["EXECUTOR_URL_ALLOW_HTTP_ORIGINS"],
                          '["https://gym.example.com"]')

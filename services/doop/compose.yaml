@@ -11,8 +11,8 @@ services:
       file: ../common/compose.yaml
       service: networked-service
     build:
-      context: https://github.com/doop-design/doop.git#${DOOP_REF:-v0.16.0}
-    image: centcom-doop:${DOOP_REF:-v0.16.0}
+      context: https://github.com/doop-design/doop.git#${DOOP_REF:-v0.19.0}
+    image: centcom-doop:${DOOP_REF:-v0.19.0}
     container_name: doop
     environment:
       DATABASE_URL: postgres://doop:${DOOP_POSTGRES_PASSWORD}@doop-db:5432/doop
