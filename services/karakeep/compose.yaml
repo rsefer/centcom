@@ -67,10 +67,13 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: getmeili/meilisearch:v1.41.0
+    image: getmeili/meilisearch:v1.60.2
     container_name: karakeep-meili
     environment:
       - MEILI_NO_ANALYTICS=true
+      # Migrate the index in place when the image version changes (a newer
+      # Meilisearch otherwise refuses to open an older database). No effect otherwise.
+      - MEILI_UPGRADE_DB=true
       - MEILI_MASTER_KEY=${KARAKEEP_MEILI_MASTER_KEY}
     volumes:
       - karakeep_meili:/meili_data
