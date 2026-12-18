@@ -43,6 +43,11 @@ class ReloadTests(unittest.TestCase):
                 'case "$*" in\n'
                 '  "compose config --services") printf "%b\\n" "${TEST_SERVICES:-caddy}";;\n'
                 '  "compose ps -q "*) printf "service-id\\n";;\n'
+                '  "compose ps -q") printf "%b\\n" "${TEST_CONTAINERS:-}";;\n'
+                '  "inspect --format {{.Config.Image}} "*) printf "example/app:1\\n";;\n'
+                '  "inspect --format {{.Image}} "*) printf "sha256:${TEST_RUNNING_IMAGE:-same}\\n";;\n'
+                '  "inspect --format {{index"*) printf "db\\n";;\n'
+                '  "image inspect "*) printf "sha256:${TEST_TAG_IMAGE:-same}\\n";;\n'
                 '  inspect*) printf "healthy\\n";;\n'
                 'esac\n'
             ),
@@ -110,6 +115,48 @@ class ReloadTests(unittest.TestCase):
         commands = self.log.read_text().splitlines()
         self.assertEqual(commands[:2], ["compose build", "compose up -d --remove-orphans"])
         self.assertNotIn("compose pull --ignore-buildable", commands)
+        self.assertFalse([c for c in commands if "prune" in c])
+
+    def test_recreates_a_container_left_on_an_older_image(self):
+        self.env.update(TEST_CONTAINERS="c1", TEST_RUNNING_IMAGE="old", TEST_TAG_IMAGE="new")
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Recreating containers still on an older image: db", result.stdout)
+        self.assertIn("compose up -d --no-deps --force-recreate db",
+                      self.log.read_text().splitlines())
+
+    def test_rollback_keeps_the_images_containers_have(self):
+        self.env.update(TEST_CONTAINERS="c1", TEST_RUNNING_IMAGE="old", TEST_TAG_IMAGE="new",
+                        RELOAD_SKIP_PULL="1")
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Recreating", result.stdout)
+
+    def test_leaves_containers_on_their_tags_image_alone(self):
+        self.env["TEST_CONTAINERS"] = "c1"
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Recreating", result.stdout)
+        self.assertNotIn("compose up -d --no-deps --force-recreate db",
+                         self.log.read_text().splitlines())
+
+    def test_prunes_untagged_images_and_old_build_cache(self):
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = self.log.read_text().splitlines()
+        self.assertEqual(commands[-2:], ["image prune -f",
+                                         "builder prune --filter until=168h -f"])
+        self.assertNotIn("image prune -a", "\n".join(commands))
+
+    def test_a_failed_prune_only_warns(self):
+        docker = self.bin / "docker"
+        docker.write_text(docker.read_text().replace(
+            'printf "%s\\n" "$*" >> "$TEST_LOG"',
+            'printf "%s\\n" "$*" >> "$TEST_LOG"\ncase "$*" in *prune*) exit 1;; esac'))
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Warning: image prune failed", result.stdout)
+        self.assertIn("Warning: build cache prune failed", result.stdout)
 
     def test_generation_failure_stops_before_docker(self):
         (self.root / "services.toml").write_text('hosts = []\n')

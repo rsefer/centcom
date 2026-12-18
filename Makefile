@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -34,6 +34,9 @@ rollback: ## Return hosts to their previous deploy (or a commit) without pulling
 
 check-hosts: ## Report drift between hosts (read-only): make check-hosts [HOST=host] [BRANCH=main]
 	python3 scripts/check-hosts.py "$(or $(HOST),all)" "$(or $(BRANCH),main)"
+
+check-images: ## Report images behind their registry tag or upstream release (read-only): make check-images [HOST=host]
+	python3 scripts/check-images.py "$(or $(HOST),all)"
 
 sync-tailscale-ips: ## Update TAILSCALE_IP_* in every host's .env from tailscale (dry run unless APPLY=1)
 	python3 scripts/sync-tailscale-ips.py $(if $(APPLY),--apply)

@@ -51,6 +51,25 @@ fi
 docker compose build
 docker compose up -d --remove-orphans
 
+# Compose does not always recreate a container whose image changed behind an
+# unchanged tag (seen on southcom after a pull: the Postgres containers kept
+# running the old build), so recreate any container not on its tag's image. A
+# rollback keeps whatever images the containers have.
+stale=""
+for container_id in $( [ -z "${RELOAD_SKIP_PULL:-}" ] && docker compose ps -q ); do
+	image_ref="$(docker inspect --format '{{.Config.Image}}' "$container_id")"
+	running_id="$(docker inspect --format '{{.Image}}' "$container_id")"
+	tag_id="$(docker image inspect --format '{{.Id}}' "$image_ref" 2>/dev/null || true)"
+	if [ -n "$tag_id" ] && [ "$running_id" != "$tag_id" ]; then
+		stale="$stale $(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$container_id")"
+	fi
+done
+if [ -n "$stale" ]; then
+	echo "Recreating containers still on an older image:$stale"
+	# shellcheck disable=SC2086
+	docker compose up -d --no-deps --force-recreate $stale
+fi
+
 services="$(docker compose config --services)"
 if printf '%s\n' "$services" | grep -Fxq status-agent; then
 	docker compose up -d --no-deps --force-recreate status-agent
@@ -81,4 +100,11 @@ fi
 # Give new FreshRSS categories the duplicate-title filter. Non-fatal.
 if printf '%s\n' "$services" | grep -Fxq rss; then
 	sh scripts/freshrss-category-defaults.sh || echo "Warning: FreshRSS category defaults failed"
+fi
+# Reclaim disk: images this reload's pull or build left untagged, and build cache
+# not used for a week. Tagged images stay (the backup job's aws-cli and alpine
+# images, and pinned versions a rollback may need). A rollback prunes nothing.
+if [ -z "${RELOAD_SKIP_PULL:-}" ]; then
+	docker image prune -f || echo "Warning: image prune failed"
+	docker builder prune --filter until=168h -f || echo "Warning: build cache prune failed"
 fi
