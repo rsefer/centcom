@@ -41,6 +41,7 @@ class BackupAlertTests(unittest.TestCase):
         env = dict(os.environ, HOME=temp.name, BACKUP_ROOT=str(self.backups),
                    CALL_LOG=str(self.log), REAL_PYTHON=sys.executable, PATH=f"{bin_dir}:{os.environ['PATH']}")
         result = subprocess.run(["sh", str(root / "scripts" / "backup.sh")], env=env,
+                                stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True)
         self.calls = self.log.read_text() if self.log.exists() else ""
         return result

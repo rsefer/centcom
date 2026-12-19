@@ -46,8 +46,9 @@ Details: [Break glass](docs/resilience.md#break-glass-clients-cannot-connect).
 
 ## Development checks
 
-Run `make test` for the Python tests (Docker Compose is needed for the Compose
-configuration checks) and `make dashboard-test` for the Node.js dashboard
+Run `make test` for the Python tests, which runs the test modules in parallel in
+about 25 seconds (`JOBS=1` runs them one at a time, `MODULES="test_services"` picks
+modules; Docker Compose is needed for the Compose configuration checks) and `make dashboard-test` for the Node.js dashboard
 tests. Run `npm ci --prefix services/caddy/www` once, then `make dashboard-build`
 to build the dashboard.
 

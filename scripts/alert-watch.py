@@ -16,6 +16,10 @@ Every host checks itself:
   deleting too early, a deleted prefix). Listed at most every 6 hours.
 * self-heal gave up: the newest /var/lib/centcom-selfheal/events.log line says
   "reboot suppressed", the dashboard's "Needs attention".
+* disk nearly full: a filesystem holding / , /var/lib/docker or the backups is at
+  85% or more (df's measure). A full disk stops Docker, the databases and the
+  backup itself, and the host's own email may not get out by then. Paths on the same
+  filesystem are one alert. It clears below 80%.
 * restore drill overdue: $BACKUP_ROOT/.last-drill (written by scripts/restore-drill.py,
   monthly from cron) records no passing drill in the last 45 days. A failing
   drill also emails at once from the drill itself.
@@ -52,6 +56,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import ssl
 import subprocess
@@ -79,6 +84,9 @@ AWS_CLI_IMAGE = "amazon/aws-cli:2.27.49"  # keep in step with scripts/backup.sh
 DRILL_MAX_AGE = datetime.timedelta(days=45)
 CERT_WARN_DAYS = 14
 SELFHEAL_EVENTS = Path("/var/lib/centcom-selfheal/events.log")
+DISK_WARN_PERCENT = 85
+DISK_CLEAR_PERCENT = 80  # hysteresis: an alert clears only below this
+DISK_PATHS = (Path("/"), Path("/var/lib/docker"))
 PROBE_CONFIRM = 3
 PROBE_REMIND = 6 * 3600
 LOCAL_REMIND = 24 * 3600
@@ -213,6 +221,41 @@ def drill_overdue(marker, now, first_seen, host):
     detail = (f"The last passing restore drill on {host} was {last:%F %T} UTC ({age.days} days ago; "
               f"the limit is {DRILL_MAX_AGE.days}). Run `make restore-drill` and read its output.")
     return age > DRILL_MAX_AGE, detail
+
+
+def disk_rows(paths, tracked, host, usage=shutil.disk_usage):
+    """Rows for filesystems at or over DISK_WARN_PERCENT, one per distinct filesystem.
+
+    Paths that do not exist (or cannot be read) are skipped. An alert already
+    active stays active until usage drops below DISK_CLEAR_PERCENT, so a disk
+    hovering around the limit does not flap.
+    """
+    groups = {}
+    for path in paths:
+        try:
+            groups.setdefault(os.stat(path).st_dev, []).append(str(path))
+        except OSError:
+            continue
+    rows = []
+    for names in groups.values():
+        try:
+            total, used, free = usage(names[0])
+        except OSError:
+            continue
+        percent = used / (used + free) * 100 if used + free else 0
+        key = f"disk:{names[0]}"
+        was_active = tracked.get(key, {}).get("active", False)
+        active = percent >= (DISK_CLEAR_PERCENT if was_active else DISK_WARN_PERCENT)
+        where = ", ".join(names)
+        rows.append({
+            "key": key, "label": f"disk {percent:.0f}% full", "active": active,
+            "detail": (f"The disk holding {where} on {host} is {percent:.0f}% full "
+                       f"({free / 1e9:.1f} GB free of {total / 1e9:.1f} GB). Docker, the databases and "
+                       "backups fail when it fills. Look at `df -h`, `docker system df` and "
+                       "~/centcom-backups."),
+            "recovered": f"The disk holding {where} on {host} is below {DISK_CLEAR_PERCENT}% again.",
+            "confirm": PROBE_CONFIRM, "remind": LOCAL_REMIND})
+    return rows
 
 
 def selfheal_attention(lines, host):
@@ -396,7 +439,7 @@ def log(message):
 
 
 def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False,
-               offsite_lister=list_offsite):
+               offsite_lister=list_offsite, disk_paths=None):
     state.setdefault("first_seen", now)
     root = Path(env.get("BACKUP_ROOT") or Path.home() / "centcom-backups")
     overdue, backup_detail = backup_overdue(read_text(root / ".last-success"), now,
@@ -420,6 +463,9 @@ def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False
     rows.append({"key": "restore-drill", "label": "restore drill overdue", "active": overdue,
                  "detail": detail, "recovered": f"A restore drill has passed on {host}.",
                  "confirm": 1, "remind": LOCAL_REMIND})
+    if disk_paths is None:
+        disk_paths = [*DISK_PATHS, root]
+    rows += disk_rows(disk_paths, state.get("checks", {}), host)
     events = read_text(selfheal_path)
     if events is not None:
         attention, detail = selfheal_attention(events.splitlines(), host)

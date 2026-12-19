@@ -372,8 +372,10 @@ def caddy_routes(config):
     for host in config["hosts"]:
         lines.extend([f"  handle_path /status/{host} {{",
                       "    reverse_proxy {$STATUS_%s_UPSTREAM}" % env_name(host), "  }"])
+    # The dashboard bundle is about 1 MB raw and under 200 KB compressed.
     lines.extend(["  handle {", "    root * /usr/share/caddy",
-                  "    rewrite /live-status /index.html", "    file_server", "  }", "}"])
+                  "    rewrite /live-status /index.html", "    encode zstd gzip", "    file_server",
+                  "  }", "}"])
     for name, service in config["services"].items():
         proxy = (f"import ts_upstream {service['tailnet']}" if "tailnet" in service
                  else "reverse_proxy {$%s_UPSTREAM}" % env_name(name))

@@ -89,8 +89,55 @@ class LocalChecks(unittest.TestCase):
             self.assertTrue(rows["backup"]["active"])
             self.assertTrue(rows["selfheal"]["active"])
             rows = {r["key"] for r in watch.local_rows(
-                {"BACKUP_ROOT": temp}, {}, NOW, "northcom", selfheal_path=root / "absent")}
+                {"BACKUP_ROOT": temp}, {}, NOW, "northcom", selfheal_path=root / "absent", disk_paths=[])}
             self.assertEqual(rows, {"backup", "restore-drill"})
+
+
+class DiskRows(unittest.TestCase):
+    @staticmethod
+    def usage(percent):
+        return lambda path: (1000 * 10**6, percent * 10 * 10**6, (100 - percent) * 10 * 10**6)
+
+    def rows(self, percent, tracked=None, paths=None):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = [Path(temp)] if paths is None else paths
+            return watch.disk_rows(paths, tracked or {}, "southcom", usage=self.usage(percent))
+
+    def test_a_disk_is_flagged_at_85_percent_and_not_below(self):
+        self.assertTrue(self.rows(85)[0]["active"])
+        self.assertFalse(self.rows(84)[0]["active"])
+        detail = self.rows(91)[0]["detail"]
+        self.assertIn("91% full", detail)
+        self.assertIn("southcom", detail)
+
+    def test_an_active_alert_clears_only_below_80_percent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            key, paths = f"disk:{temp}", [Path(temp)]
+            tracked = {key: {"active": True}}
+            self.assertTrue(self.rows(82, tracked, paths)[0]["active"])
+            self.assertFalse(self.rows(79, tracked, paths)[0]["active"])
+            self.assertFalse(self.rows(82, {}, paths)[0]["active"])
+
+    def test_paths_on_one_filesystem_are_one_row_and_missing_paths_are_skipped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "a").mkdir()
+            (Path(temp) / "b").mkdir()
+            paths = [Path(temp) / "a", Path(temp) / "b", Path(temp) / "absent"]
+            rows = watch.disk_rows(paths, {}, "h", usage=self.usage(90))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["detail"].count(temp), 2)
+
+    def test_the_alert_needs_three_runs_before_it_emails(self):
+        state, row = {}, self.rows(95)[0]
+        kinds = [watch.track(state, row["key"], row["active"], NOW, row["confirm"], row["remind"])
+                 for _ in range(3)]
+        self.assertEqual(kinds, [None, None, "start"])
+
+    def test_local_rows_include_the_backup_disk(self):
+        with tempfile.TemporaryDirectory() as temp:
+            rows = watch.local_rows({"BACKUP_ROOT": temp}, {}, NOW, "northcom",
+                                    selfheal_path=Path(temp) / "absent")
+        self.assertTrue(any(r["key"].startswith("disk:") for r in rows))
 
 
 class DrillRow(unittest.TestCase):

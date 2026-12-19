@@ -161,6 +161,11 @@ class ServicesTests(unittest.TestCase):
                           registry.env_name(host), routes)
         self.assertNotIn("handle /x/", routes)
 
+    def test_the_dashboard_is_compressed_and_only_the_dashboard(self):
+        routes = registry.caddy_routes(SAMPLE)
+        self.assertIn("    rewrite /live-status /index.html\n    encode zstd gzip\n    file_server\n", routes)
+        self.assertEqual(routes.count("encode "), 1)
+
     def test_proxy_path_restricts_routing_without_changing_probe_path(self):
         config = copy.deepcopy(SAMPLE)
         config["services"]["app"]["proxy_path"] = "/mcp"

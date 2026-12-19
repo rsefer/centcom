@@ -77,8 +77,8 @@ check-proxy: ## Check a proxy directly: make check-proxy VPN_DOMAIN=example.com 
 install-dns-failover: ## Install the Pi-hole to Tailscale DNS failover timer (run on southcom)
 	./scripts/install-dns-failover.sh
 
-test: ## Run the Python test suite
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+test: ## Run the Python test suite, modules in parallel: make test [JOBS=4] [MODULES="test_services ..."]
+	python3 tests/run_parallel.py $(or $(JOBS),4) $(MODULES)
 
 dashboard-test: generate ## Run dashboard unit tests
 	node --test services/caddy/www/src/*.test.js

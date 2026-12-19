@@ -2,24 +2,42 @@ import json
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
-ROOT = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[1]
+# The tests run against a scratch copy of the checkout, so generating the gitignored
+# Compose bindings never touches the working tree (or a stack running from it).
+ROOT = REPO
+SKIP = shutil.ignore_patterns(".git", ".env", "node_modules", "dist", "data", "extensions",
+                              "generated", "services.json", "__pycache__")
 
 
 class ComposeConfigTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        global ROOT
         try:
             subprocess.run(["docker", "compose", "version"], check=True,
                            capture_output=True)
         except (FileNotFoundError, subprocess.CalledProcessError):
             raise unittest.SkipTest("Docker Compose is not available")
+        cls.scratch = tempfile.TemporaryDirectory()
+        ROOT = Path(cls.scratch.name).resolve() / "centcom"
+        shutil.copytree(REPO, ROOT, ignore=SKIP)
+        (ROOT / "services/caddy/www/src").mkdir(parents=True, exist_ok=True)
         subprocess.run([sys.executable, str(ROOT / "scripts/services.py"), "generate"],
                        cwd=ROOT, check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        global ROOT
+        ROOT = REPO
+        cls.scratch.cleanup()
 
     def config(self, host):
         env = dict(os.environ, TAILSCALE_IP_NORTHCOM="100.73.192.117",

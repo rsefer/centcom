@@ -81,7 +81,9 @@ class RemoteHostsFixture(unittest.TestCase):
         systemctl.chmod(0o755)
         self.log = self.root / "log"
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
-                        TEST_LOG=str(self.log), TEST_HOMES=str(self.homes))
+                        TEST_LOG=str(self.log), TEST_HOMES=str(self.homes),
+                        # Never replace the real deploy log, or race another test process for it.
+                        DEPLOY_LOG=str(self.root / "centcom-deploy.log"))
 
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.work, check=True,
