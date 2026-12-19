@@ -112,9 +112,41 @@ class DevIsolationTests(unittest.TestCase):
         self.assertLess(install, RELOAD.index("docker compose up -d"))
         self.assertIn("set -eu", RELOAD)  # a failed check must stop the reload
 
-    def test_the_cli_version_is_pinned(self):
-        self.assertRegex(COMPOSE, r"DEV_CLAUDE_CODE_VERSION:-\d+\.\d+\.\d+")
-        self.assertNotIn("latest", COMPOSE)
+    def test_the_tools_follow_their_latest_releases_through_a_stable_image_tag(self):
+        # Versions arrive as build arguments from scripts/dev-latest.py (run by reload.sh), so
+        # the image rebuilds only when a release appears. A tag that carried the version
+        # would differ between a reload and boot recovery, which has no such variables.
+        self.assertIn("CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-latest}", COMPOSE)
+        self.assertIn("REX_RELEASE: ${DEV_REX_RELEASE:-latest}", COMPOSE)
+        self.assertIn("image: centcom-dev:local", COMPOSE)
+        self.assertNotRegex(DOCKERFILE, r"sha256:?\s*=?\s*[0-9a-f]{64}")
+
+    def test_reload_looks_up_releases_before_building_and_does_not_upgrade_on_rollback(self):
+        lookup = RELOAD.index("scripts/dev-latest.py")
+        self.assertLess(lookup, RELOAD.index("docker compose build"))
+        self.assertRegex(RELOAD, r'RELOAD_SKIP_PULL[^\n]*\n\s*dev_latest_args="--cached"')
+
+    def test_a_reload_that_changes_nothing_does_not_restart_dev(self):
+        # Without this, BuildKit's attestation gives every build a new image ID and Compose
+        # recreates the container on each deploy.
+        export = RELOAD.index("export BUILDX_NO_DEFAULT_ATTESTATIONS=1")
+        self.assertLess(export, RELOAD.index("docker compose build"))
+
+    def test_the_rex_archive_is_checked_before_it_is_installed(self):
+        script = code(ROOT / "services/dev/install-rex.sh")
+        self.assertIn("sha256sum -c", script)
+        self.assertLess(script.index("sha256sum -c"), script.index("tar -xzf"))
+        self.assertIn("https://blob.superlogical.com/*", script)  # the download host is checked
+        self.assertNotRegex(script, r"\|\s*(ba)?sh\b")  # never piped into a shell
+
+    def test_rex_runs_beside_sshd_without_being_able_to_take_it_down(self):
+        entrypoint = code(ROOT / "services/dev/entrypoint.sh")
+        self.assertIn("rex server run", entrypoint)
+        self.assertIn("rex server stop", entrypoint)          # sessions are saved on `docker stop`
+        self.assertIn('wait "$sshd_pid"', entrypoint)          # sshd decides when the container ends
+        self.assertNotIn("--extra-listen", entrypoint)         # no listener beyond the local socket
+        self.assertNotIn("--allow-anonymous", entrypoint)
+        self.assertNotIn("--tailscale", entrypoint)
 
 
 if __name__ == "__main__":

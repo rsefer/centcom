@@ -41,6 +41,11 @@ wait_for_service() {
 	done
 }
 
+# BuildKit's default provenance attestation embeds a timestamp, so every build, even one that
+# is entirely cached, gives the image a new ID and `up` then recreates the container. dev must
+# not restart, and lose its tmux sessions, on a deploy that changed nothing for it.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+
 # Generate Caddy routes/upstreams and dashboard data before building or starting services.
 python3 scripts/services.py generate
 # dev runs agent-driven code and may reach only the public internet. Its egress rules are
@@ -50,6 +55,21 @@ python3 scripts/services.py generate
 services="$(docker compose config --services)"
 if printf '%s\n' "$services" | grep -Fxq dev; then
 	sh scripts/dev-firewall.sh check
+	# dev follows the latest Claude Code and Rex. The versions go in as build arguments, so
+	# the image rebuilds only when a release appeared (and then restarts dev's sessions); a
+	# rollback reuses the last lookup. A failed lookup is not fatal: the build then takes
+	# whatever is latest, or fails if the network is down, like any other build.
+	if [ -n "${RELOAD_SKIP_PULL:-}" ]; then
+		dev_latest_args="--cached"
+	else
+		dev_latest_args=""
+	fi
+	# shellcheck disable=SC2086
+	if dev_latest="$(python3 scripts/dev-latest.py $dev_latest_args)"; then
+		eval "$dev_latest"
+	else
+		echo "Warning: could not look up the latest Claude Code and Rex releases for dev"
+	fi
 fi
 # A rollback sets RELOAD_SKIP_PULL so it restores configuration without
 # fetching newer images.

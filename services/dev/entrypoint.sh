@@ -1,7 +1,8 @@
-#!/bin/sh
-# Prepares the dev user's home (a volume) and runs sshd in the foreground.
+#!/bin/bash
+# Prepares the dev user's home (a volume), then runs sshd and the Rex server side by side.
 # Everything derived from .env is rewritten on each start, so .env stays the source
-# of truth; everything the user creates (clones, Claude login, shell history) is kept.
+# of truth; everything the user creates (clones, Claude login, shell history, Rex's saved
+# sessions) is kept.
 set -eu
 umask 077
 
@@ -26,11 +27,48 @@ fi
 
 # sshd gives login sessions a minimal environment, not the container's. The pinned CLI
 # must not try to update itself in place; change DEV_CLAUDE_CODE_VERSION and reload.
+# XDG_RUNTIME_DIR must match the server's, or `rex` in an SSH session (and so every
+# Rex client over SSH) would look for the server's socket in the wrong place.
 {
 	echo "DISABLE_AUTOUPDATER=1"
+	echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
 	if [ -n "${GH_TOKEN:-}" ]; then
 		echo "GH_TOKEN=$GH_TOKEN"
 	fi
 } > "$home/.ssh/environment"
 
-exec /usr/sbin/sshd -D -e -f /etc/dev/sshd_config
+# A socket left by a previous run of this container would look like a live server.
+rm -rf "${XDG_RUNTIME_DIR:?}/rex"
+
+# The Rex server (https://www.superlogical.com/rex/docs/linux/server-modes.md) is a
+# convenience on top of SSH, so it must never take sshd down with it: it is restarted
+# if it exits, and sshd is what the container lives and dies by. Rex clients reach it
+# only through SSH (`rex -S ssh://...`); it has no listener of its own.
+(
+	while :; do
+		rex server run || true
+		echo "rex server exited; restarting in 5s" >&2
+		sleep 5
+	done
+) &
+rex_supervisor=$!
+
+/usr/sbin/sshd -D -e -f /etc/dev/sshd_config &
+sshd_pid=$!
+
+# On `docker stop`, let Rex save its sessions (they come back on the next start) before
+# everything goes. The supervisor is killed first so it does not restart the server.
+stop() {
+	trap '' TERM INT
+	kill "$rex_supervisor" 2>/dev/null || true
+	rex server stop > /dev/null 2>&1 || true
+	kill "$sshd_pid" 2>/dev/null || true
+	wait
+	exit 0
+}
+trap stop TERM INT
+
+wait "$sshd_pid"
+status=$?
+kill "$rex_supervisor" 2>/dev/null || true
+exit "$status"

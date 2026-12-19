@@ -39,7 +39,7 @@ token (below) and reach the internet. Give it only credentials you could lose.
    it: the whole line of the key you use from your laptop (`cat ~/.ssh/id_ed25519.pub`), in
    double quotes, and `|` between several keys. Optionally `DEV_GH_TOKEN`, a fine-grained GitHub token
    limited to the repositories it needs (contents read/write; leave `main` protected so it
-   can only push branches). Limits and the CLI version are in `.env.sample`.
+   can only push branches). Limits and an optional Claude Code pin are in `.env.sample`.
 2. `make policy-apply` to open port 18092 to admins.
 3. Install the firewall once, on the host that runs `dev` (it asks for the sudo password):
    `ssh -t eastcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Run it again if
@@ -80,10 +80,18 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
 
 ## Operating it
 
-- **Upgrading Claude Code.** The CLI is pinned. Set `DEV_CLAUDE_CODE_VERSION` in `.env`
-  (or change the default in `services/dev/compose.yaml`) and `make deploy`. Auto-update is off.
-- **Deploys end tmux sessions.** Anything that changes the image or the container
-  recreates it. Use `claude --resume` to pick a conversation back up.
+- **Claude Code and Rex follow their latest releases.** Each `make deploy` looks up the
+  current versions (`scripts/dev-latest.py`) and passes them to the image build, which
+  rebuilds only the layer for whichever one changed; a deploy with nothing new leaves the
+  running container alone. The last lookup is kept in `.dev-latest.env` on the host, so a
+  deploy while the registry is unreachable builds the same versions again, and a rollback
+  reuses it. If a release breaks something, set `DEV_CLAUDE_CODE_VERSION=<version>` in `.env`
+  to pin Claude Code (remove it to follow latest again). Claude Code's own auto-update is off,
+  since the install is read-only for the `dev` user.
+- **A new release restarts `dev`.** The image is recreated, which ends tmux sessions. Rex's
+  sessions are saved and come back (see [Rex](#rex)). Claude Code ships often, so expect a
+  restart on most deploys that happen days apart; use `claude --resume` to pick a
+  conversation back up.
 - **Unpushed work is not backed up.** `dev_home` is exempt in `tests/test_backup_coverage.py`:
   push a branch, and sign in again after a loss. It is also written constantly by installs and
   builds, so run it from an SSD, not an SD card (see
@@ -97,6 +105,27 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
 - **Firewall.** `scripts/dev-firewall.sh status` shows the rules and `check` says whether deploys
   will accept them; `remove` takes them off, and the next deploy refuses to start `dev` until
   they are installed again.
+
+## Rex
+
+The container also runs a [Rex](https://www.superlogical.com/rex/docs/linux/installation)
+server, so the Rex app on your Mac or iPhone can use `dev` as a remote host, with sessions
+that outlive your connection. It is optional: SSH and tmux work without it.
+
+- **Connect over SSH only.** With the `dev` alias from [Setting it up](#setting-it-up),
+  `rex -S ssh://dev ls` lists sessions, and in Rex for Mac choose **Add Remote Host…** and
+  enter `ssh://dev`. The server listens only on a Unix socket inside the container, so there
+  is no new port, and SSH's key login is what lets you in. Rex has no sign-in of its own yet
+  (it trusts how the caller connected), so do not add its network listeners
+  (`--extra-listen`, `--allow-anonymous`, `--tailscale`): any caller would get a full shell in `dev`.
+- **Sessions survive restarts, processes do not.** On `docker stop` Rex saves its sessions
+  and restores their windows and terminals on the next start; the programs in them start again.
+- **Install and upgrades.** `services/dev/install-rex.sh` installs the current stable release
+  at build time, checking the archive against the checksum Rex publishes, instead of piping
+  the install script to a shell. It also installs Rex's terminal type system-wide.
+- The server's logs are in `docker compose logs dev`; its state and saved sessions are under
+  `~/.local/state/rex` in the volume. Keep the Rex app on your devices up to date: a client and
+  server a few releases apart may not agree on the protocol.
 
 ## Moving it to another host
 

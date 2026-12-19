@@ -15,12 +15,18 @@ services:
       service: service-defaults
     build:
       context: .
+      # Claude Code and Rex track their latest releases: reload.sh runs scripts/dev-latest.py,
+      # which sets these, so the image rebuilds only when a release appears. Set
+      # DEV_CLAUDE_CODE_VERSION in .env to pin Claude Code if a release breaks.
       args:
-        CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-2.1.353}
-    image: centcom-dev:${DEV_CLAUDE_CODE_VERSION:-2.1.353}
+        CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-latest}
+        REX_RELEASE: ${DEV_REX_RELEASE:-latest}
+    image: centcom-dev:local
     container_name: dev
     hostname: dev
     init: true
+    # Time for the Rex server to save its sessions when the container stops.
+    stop_grace_period: 30s
     user: "1000:1000"
     environment:
       DEV_SSH_PUBLIC_KEYS: ${DEV_SSH_PUBLIC_KEYS:?Set DEV_SSH_PUBLIC_KEYS to your SSH public key}
