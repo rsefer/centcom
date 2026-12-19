@@ -65,6 +65,7 @@ send_email = load("alerts", "alerts.py").send_email
 proxy_failover = load("proxy_failover", "proxy-failover.py")
 
 API_FAILURES_BEFORE_ALERT = 3
+HEARTBEAT = "last-run"  # touched in the state directory at the end of every completed run
 
 
 # --- Probe -----------------------------------------------------------------
@@ -217,6 +218,22 @@ def log(message):
     print(f"{datetime.datetime.now():%F %T} {message}", flush=True)
 
 
+def load_state(state_file):
+    """The saved state, or {} when there is none or it cannot be read.
+
+    A power cut can leave the file empty or partial; starting over only restarts the
+    hysteresis, whereas raising here would stop every later run.
+    """
+    try:
+        state = json.loads(state_file.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        log(f"state file {state_file} is unreadable ({error}); starting with empty state")
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true")
@@ -235,7 +252,7 @@ def main():
 
     directory = state_dir()
     state_file = directory / "state.json"
-    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    state = load_state(state_file)
     hosts = state.setdefault("hosts", {})
     messages = []
 
@@ -308,7 +325,12 @@ def main():
                        + ("none healthy" if not up else f"{len(up)}/{len(hosts)} healthy"))
         send_email(env, subject, summary + status + f"\n\nChecked from {socket.gethostname()}.\n")
     directory.mkdir(parents=True, exist_ok=True)
-    state_file.write_text(json.dumps(state, indent=1))
+    # Written to a temporary file and moved into place, so a power cut cannot leave half a file.
+    temporary = state_file.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, indent=1))
+    temporary.replace(state_file)
+    # alert-watch.py emails when this stops being touched: the timer is not completing runs.
+    (directory / HEARTBEAT).touch()
     return 0
 
 

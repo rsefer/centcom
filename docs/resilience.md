@@ -106,6 +106,7 @@ them, nothing is sent and nothing fails.
 | Standby proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the standby serves has under 14 days left (Caddy should renew at 30) |
 | Primary proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the primary serves has under 14 days left, so Caddy's renewal has been failing for about two weeks. An unreachable or broken primary is reported as a host or application down instead |
 | Restore drill failed | `restore-drill.py`, on the host | Immediately, with each failing archive; see [Restore drill](backups.md#restore-drill) |
+| DNS failover not running | `alert-watch.py`, on the probe host | `dns-failover.py` has not completed a run (it touches `/var/lib/centcom-dns-failover/last-run` each minute) for 10 minutes: the timer stopped, runs are failing, or the host's Tailscale is down. Skipped where the timer was never installed |
 | Disk nearly full | `alert-watch.py`, on each host | A filesystem holding `/`, `/var/lib/docker` or `~/centcom-backups` is at 85% or more for 15 minutes; it clears below 80% |
 | Restore drill overdue | `alert-watch.py`, on each host | No passing drill in `~/centcom-backups/.last-drill` for 45 days |
 | Images behind | `check-images.py`, weekly from cron on each host | A container's tag has a newer build in its registry, or a pinned image is behind its newest upstream release; see [Checking for outdated images](deploying.md#checking-for-outdated-images). Reports only, never deploys |

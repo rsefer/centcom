@@ -3,8 +3,8 @@
 **1Password is the source of truth.** Each Pi keeps a private `~/centcom/.env` (mode 600,
 never in git), generated from 1Password Environments: change a value in one place and
 `make env-sync` (or the next `make deploy`) carries it to every host. The Pis hold a
-plain file and no 1Password credential, so boot recovery, backups of `.env` and offline
-operation behave as before. `.env.sample` lists every key.
+plain file and no 1Password credential, so boot recovery and offline operation do not
+depend on it. Backups do not include the file: it is regenerated, never restored. `.env.sample` lists every key.
 
 **This computer has no `.env`.** The few commands you run here that need a setting
 (`make policy-*`, `check-tailscale-dns`, `sync-tailscale-dns`, `check-services`,
@@ -73,7 +73,7 @@ sync.
 - Writes are atomic and mode 600. The previous file is kept as `~/.centcom-env.bak`
   (outside the checkout, because a stray untracked file there fails the deploy's
   clean-tree check).
-- Values are written raw, with no quoting: `docker run --env-file` and `backup.sh` read
+- Values are written raw, with no quoting: Compose's `env_file` and `backup.sh` read
   them literally. A value must be a single line. Docker Compose expands `$` in `.env`, as
   it always has.
 

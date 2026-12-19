@@ -130,6 +130,25 @@ class MainSurvivesNetworkErrors(unittest.TestCase):
             self.assertEqual(state["api_failures"], 2)
             self.assertIn("northcom", state["hosts"])
 
+    def test_a_truncated_state_file_is_replaced_instead_of_crashing_every_run(self):
+        import json, tempfile, urllib.error
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "state.json").write_text('{"hosts": {"north')  # a power cut mid-write
+            code, out = self.run_main(directory, urllib.error.URLError("timed out"))
+            self.assertEqual(code, 0)
+            self.assertIn("unreadable", out)
+            state = json.loads((Path(directory) / "state.json").read_text())
+            self.assertIn("northcom", state["hosts"])
+            self.assertFalse((Path(directory) / "state.tmp").exists())
+
+    def test_a_completed_run_touches_the_heartbeat_alert_watch_reads(self):
+        import tempfile, urllib.error
+        with tempfile.TemporaryDirectory() as directory:
+            heartbeat = Path(directory) / failover.HEARTBEAT
+            self.assertFalse(heartbeat.exists())
+            self.run_main(directory, urllib.error.URLError("timed out"))
+            self.assertTrue(heartbeat.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

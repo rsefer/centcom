@@ -38,6 +38,11 @@ if [ -f .env ]; then
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-$(env_get BACKUP_S3_PREFIX)}"
 	BACKUP_REPLICA_HOST="${BACKUP_REPLICA_HOST:-$(env_get BACKUP_REPLICA_HOST)}"
 	BACKUP_REPLICA_DIR="${BACKUP_REPLICA_DIR:-$(env_get BACKUP_REPLICA_DIR)}"
+	# The aws-cli container gets its own credentials only, not the rest of .env.
+	for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION; do
+		value="$(env_get "$key")"
+		[ -z "$value" ] || export "$key=$value"
+	done
 fi
 
 # Alerting must never change the backup's own result.
@@ -285,11 +290,6 @@ if has_service golink; then
 	archive_mount golink_data /opt/golink/data
 fi
 
-# Secrets: the one file that cannot be regenerated.
-if [ -f .env ]; then
-	cp .env "$BACKUP_DIR/env"
-	chmod 600 "$BACKUP_DIR/env"
-fi
 
 echo "Backup written to $BACKUP_DIR"
 
@@ -316,7 +316,8 @@ if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
 		BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX%/}/$host"
 	fi
 	echo "Syncing to s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/$TIMESTAMP/"
-	if ! docker run --rm --env-file .env -v "$BACKUP_DIR":/backup:ro amazon/aws-cli:2.27.49 \
+	if ! docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+		-v "$BACKUP_DIR":/backup:ro amazon/aws-cli:2.27.49 \
 		s3 sync /backup "s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/$TIMESTAMP/" --no-progress; then
 		echo "✗ S3 sync failed"
 		failures="$failures s3-sync"

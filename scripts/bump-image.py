@@ -101,18 +101,6 @@ def edit(pin, version, dry_run):
     return updated
 
 
-def mentions(old, root=None):
-    """Prose and samples that still show the old version: (relative path, line number, text)."""
-    root = root or ROOT
-    found = []
-    for path in sorted(root.glob("docs/*.md")) + [root / ".env.sample"]:
-        if path.exists():
-            for number, text in enumerate(path.read_text().splitlines(), 1):
-                if old in text:
-                    found.append((path.relative_to(root), number, text.strip()[:110]))
-    return found
-
-
 def main(argv):
     parser = argparse.ArgumentParser(prog="bump-image.py", description=__doc__.split("\n")[0])
     parser.add_argument("image")
@@ -139,12 +127,11 @@ def main(argv):
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
-    changed, old_versions = [], set()
+    changed = []
     for pin in pinned:
         old = images.VERSION.search(pin[3]).group(0)
         if old == version:
             continue
-        old_versions.add(old)
         updated = edit(pin, version, args.dry_run)
         changed.append((pin, updated))
     if not changed:
@@ -156,9 +143,6 @@ def main(argv):
         if variable:
             print(f"  A host whose .env sets {variable} keeps that value; update or remove it "
                   "(make env-set / make env-unset).")
-    for old in sorted(old_versions):
-        for path, number, text in mentions(old):
-            print(f"Still mentions {old}: {path}:{number}: {text}")
     if args.dry_run:
         return 0
     print("\nNothing was deployed. Next:")

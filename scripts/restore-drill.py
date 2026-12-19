@@ -13,7 +13,6 @@ volume or path) and checked:
 * every SQLite database in it passes PRAGMA integrity_check;
 * the files that service cannot run without are present (EXPECT below), plus a
   few row counts that rule out an empty database (Vaultwarden users, Pi-hole adlists);
-* the `env` file (the copy of .env) is present and non-empty.
 It also checks that the newest encrypted Vaultwarden backup is a non-empty age
 file. It cannot decrypt it: that needs your private key, which does not live here.
 Postgres (Doop) is checked for its version and control files, not started.
@@ -58,14 +57,10 @@ EXPECT = {
 }
 
 
-def registry_expect():
-    spec = importlib.util.spec_from_file_location("centcom_services", SCRIPTS / "services.py")
-    services = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(services)
-    return services.backup_expect(services.load())
-
-
-EXPECT.update(registry_expect())
+spec = importlib.util.spec_from_file_location("centcom_services", SCRIPTS / "services.py")
+services = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(services)
+EXPECT.update(services.backup_expect(services.load()))
 
 # Runs inside CHECK_IMAGE. Argument 1: archive path; 2: JSON expectation.
 CONTAINER_CHECK = r'''
@@ -147,8 +142,9 @@ def s3_prefix(env, host, host_specific):
     return f"{prefix.rstrip('/')}/{host}" if host_specific else prefix
 
 
-def docker(*args, timeout=3600, input=None):
-    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, input=input)
+def docker(*args, timeout=3600, input=None, env=None):
+    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, input=input,
+                          env=env)
 
 
 def publish_status(record):
@@ -189,9 +185,6 @@ def check_backup(directory):
     extra = []
     if not results:
         extra.append("no .tar.gz archives in the backup")
-    env_file = directory / "env"
-    if not env_file.is_file() or env_file.stat().st_size == 0:
-        extra.append("env (the .env copy) is missing or empty")
     return results, extra
 
 
@@ -218,15 +211,16 @@ def s3_base(env, host_specific):
     return f"s3://{bucket}/{s3_prefix(env, socket.gethostname().split('.')[0], host_specific)}/"
 
 
-def aws(*args):
-    """Run the AWS CLI image with the credentials from .env, as backup.sh does."""
-    return docker("run", "--rm", "--env-file", str(ROOT / ".env"), *args)
+def aws(env, *args):
+    """Run the AWS CLI image with only the AWS credentials from .env, as backup.sh does."""
+    flags, environment = services.aws_docker(env)
+    return docker("run", "--rm", *flags, *args, env=environment)
 
 
 def list_s3_stamps(env, host_specific):
     """Every backup timestamp under this host's S3 prefix, oldest first."""
     base = s3_base(env, host_specific)
-    listing = aws(AWS_IMAGE, "s3", "ls", base)
+    listing = aws(env, AWS_IMAGE, "s3", "ls", base)
     if listing.returncode:
         raise RuntimeError(f"could not list {base}: {listing.stderr.strip()[-300:]}")
     return sorted(name for name in (line.split()[-1].rstrip("/") for line in listing.stdout.splitlines()
@@ -239,8 +233,8 @@ def download_from_s3(env, host_specific, destination, stamp=None):
     stamp = stamp or latest_timestamp(list_s3_stamps(env, host_specific))
     if not stamp:
         raise RuntimeError(f"no timestamped backups under {base}")
-    synced = docker("run", "--rm", "--env-file", str(ROOT / ".env"), "-v", f"{destination}:/backup",
-                    AWS_IMAGE, "s3", "sync", f"{base}{stamp}/", "/backup", "--no-progress")
+    synced = aws(env, "-v", f"{destination}:/backup",
+                 AWS_IMAGE, "s3", "sync", f"{base}{stamp}/", "/backup", "--no-progress")
     if synced.returncode:
         raise RuntimeError(f"could not download {base}{stamp}/: {synced.stderr.strip()[-300:]}")
     return stamp

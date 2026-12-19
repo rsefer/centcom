@@ -21,7 +21,7 @@ set it back to `false` and deploy again. Keep signups closed.
 [Doop](https://github.com/doop-design/doop) is a multiplayer design canvas where people and AI agents work together (AGPL-3.0). It runs only on southcom, at `https://doop.${VPN_DOMAIN}`, as two containers: `doop` (the app) and `doop-db` (Postgres 16).
 
 - Upstream publishes no container image, so `docker compose build` builds it from source on southcom (`services/doop/compose.yaml` uses Docker's git build context). The first build compiles the client and downloads Chromium, which the app uses for frame screenshots and PDF export, so expect several minutes and a few hundred MB of disk. Later reloads reuse the cache until the pinned tag changes.
-- The build is pinned to a release tag (`v0.19.0`). To upgrade, set `DOOP_REF=<new tag>` in `.env` (or change the default in the compose file) and run `make reload`; database migrations run when the new container starts. Take a backup first, since there is no downgrade path.
+- The build is pinned to a release tag in `services/doop/compose.yaml`. To upgrade, set `DOOP_REF=<new tag>` in `.env` (or change the default in the compose file) and run `make reload`; database migrations run when the new container starts. Take a backup first, since there is no downgrade path.
 - Set `DOOP_POSTGRES_PASSWORD`, `DOOP_AUTH_SECRET` and `DOOP_SECRETS_ENCRYPTION_KEYS` in `.env` before the first deploy (`.env.sample` has the generation commands). Without the first two Doop does not start; without the third it starts but stores credentials unencrypted. `DOOP_SECRETS_ENCRYPTION_KEYS` encrypts model keys and integration tokens that users connect; keep a copy outside the host, because losing it means users must reconnect them.
 - Changing `VPN_DOMAIN` changes the origin Doop builds sign-in and OAuth URLs from; deploy after changing it.
 - Without SMTP settings signups are open to anyone who can reach the site and auth emails (verification, password reset) are printed to `docker compose logs doop` rather than sent. The site is reachable only over Tailscale; set `DOOP_SIGNUP_EMAIL_DOMAINS` to limit signups, or create the accounts you need and turn signups off in the admin area. Email, OIDC and other sign-in options are not wired up here; add the variables to the `doop` service environment from upstream's `.env.example`.
@@ -32,7 +32,7 @@ set it back to `false` and deploy again. Keep signups closed.
 
 [Executor](https://executor.sh) is an MCP and integrations hub. It runs only on southcom, at `https://executor.${VPN_DOMAIN}`, from upstream's published single-container image (`ghcr.io/usefulsoftwareco/executor-selfhost`, amd64 and arm64). The container runs the API, MCP endpoint, auth, dashboard and an embedded PGlite database, so there is no Postgres sidecar.
 
-- The image is pinned to the 2.x beta line, `2.0.0-beta.94` (upstream publishes no floating `2` tag). To upgrade, set `EXECUTOR_VERSION=<new tag>` in `.env` and run `make reload`. Back up first; it is a beta and there is no downgrade path.
+- The image is pinned to the 2.x beta line in `services/executor/compose.yaml` (upstream publishes no floating `2` tag). To upgrade, set `EXECUTOR_VERSION=<new tag>` in `.env` and run `make reload`. Back up first; it is a beta and there is no downgrade path.
 - No secrets go in `.env`. Executor generates its auth secret, encryption key and install id into the `executor_data` volume (`/app/data`) on first start. Those keys are required to open the database, so restore the whole volume together, never the database alone. Keep a copy of a backup off the host.
 - After the first deploy, open the site and finish **Set up Executor**: the first successful setup creates the organization and its owner. The site is reachable only over Tailscale, but do it before sharing the link.
 - First boot can take a minute or more on a slow disk; `/health` answers 503 until the database is ready, and the image's own health check allows a 120 second start period. `scripts/reload.sh` waits up to 180 seconds for it to report healthy, so the post-deploy `make check-services` does not catch it mid-start. The container is limited to 1 GB; upstream publishes no minimum, so watch it in Beszel.
@@ -87,7 +87,7 @@ set it back to `false` and deploy again. Keep signups closed.
 
 [openNutrition](https://github.com/DuarteSantos8/openNutrition) is openGym's sister app: a food, supplement and body-weight tracker with a barcode scanner and a built-in food database (AGPL-3.0). It runs only on southcom, at `https://nutrition.${VPN_DOMAIN}`, from upstream's published images (amd64 and arm64), as two containers: `nutrition` (the app) and `nutrition-db` (Postgres 17).
 
-- The image is pinned to a release (`0.3.3`). To upgrade, set `NUTRITION_VERSION=<new tag>` in `.env` (tags have no leading `v`), read upstream's changelog, take a backup, then run `make reload`. Migrations run when the new container starts. Postgres is on 17; do not change its major version without a dump and restore.
+- The image is pinned to a release in `services/nutrition/compose.yaml`. To upgrade, set `NUTRITION_VERSION=<new tag>` in `.env` (tags have no leading `v`), read upstream's changelog, take a backup, then run `make reload`. Migrations run when the new container starts. Postgres is on 17; do not change its major version without a dump and restore.
 - Set `NUTRITION_POSTGRES_PASSWORD` in `.env` before the first deploy (`.env.sample` has the generation command; use hex, because it goes into a connection URL). Without it neither container starts, and the rest of the stack is unaffected.
 - Open the site over Tailscale and create the first account: it is always allowed and becomes the admin. After that `REGISTRATION_OPEN` is `false`, so anyone else needs an invite code (Settings > Account > Invites). Set `NUTRITION_REGISTRATION_OPEN=true` only if you want open sign-up. Accounts use passkeys bound to `https://nutrition.${VPN_DOMAIN}`, so changing `VPN_DOMAIN` needs new ones. `LOGIN_REQUIRED` is left on.
 - Load the bundled foods once, after the first start. The app image has no seed tooling, so run upstream's tools image (the same version as the app; it supports arm64) on the stack's network, from the repo directory:
@@ -95,7 +95,7 @@ set it back to `false` and deploy again. Keep signups closed.
   ```sh
   docker run --rm --network caddy_net \
     -e DATABASE_URL="postgres://opennutrition:$(grep '^NUTRITION_POSTGRES_PASSWORD=' .env | cut -d= -f2-)@nutrition-db:5432/opennutrition" \
-    ghcr.io/duartesantos8/opennutrition-tools:0.3.3 npm run db:seed
+    ghcr.io/duartesantos8/opennutrition-tools:<pinned version> npm run db:seed
   ```
 
   The seed is small (363 USDA foods and 14 supplement labels). Upstream's [guide to more foods](https://github.com/DuarteSantos8/openNutrition/blob/main/docs/SELF_HOSTING.md#more-foods) (USDA, Swiss tables, Open Food Facts) uses the same image with the same `DATABASE_URL`, plus a mount for the downloaded files. Packaged products come from Open Food Facts on the first scan.

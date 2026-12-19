@@ -456,6 +456,21 @@ def read_env(path=None, environment=None, fallback=False):
     return values
 
 
+AWS_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION")
+
+
+def aws_docker(env):
+    """(flags for `docker run`, environment for the docker process) giving a container
+    only the AWS_* settings in env, not the rest of .env.
+
+    `-e NAME` reads the value from the docker client's environment, so the secrets stay
+    off the command line.
+    """
+    present = {key: env[key] for key in AWS_KEYS if env.get(key)}
+    flags = [part for key in present for part in ("-e", key)]
+    return flags, {**os.environ, **present}
+
+
 def dns_records(config, which, env):
     host = config["proxy"][which]
     domain, address = env.get("VPN_DOMAIN"), env.get(ip_var(host))
