@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 """Keep every .env in step with the 1Password Environments.
 
-    scripts/env-sync.py sync   [--host all,local] [--dry-run] [--show] [--user USER]
+    scripts/env-sync.py sync   [--host all] [--dry-run] [--show] [--user USER]
     scripts/env-sync.py import [--apply] [--user USER]
+    scripts/env-sync.py render HOST [--bootstrap]
 
 1Password is the source of truth. The Environment named CENTCOM holds the settings every
-host shares; "CENTCOM <host>" (a host from services.toml, or "local" for this checkout)
-holds that target's own settings and wins over the shared ones. Edit them in the
-1Password app, or with `make env-set`.
+host shares; "CENTCOM <host>" (a host from services.toml) holds that host's own settings
+and wins over the shared ones. "CENTCOM local" holds the workstation's: this computer has
+no .env, and the commands that need a setting read CENTCOM and CENTCOM local from
+1Password. Edit them in the 1Password app, or with `make env-set`.
 
 sync   Reads the Environments here, on your workstation (the hosts need no 1Password
-       credential and no `op`), and upserts each key into the target's .env. It never
+       credential and no `op`), and upserts each key into the host's .env. It never
        deletes: keys a file has that 1Password does not are listed, not removed. A value
        that differs is replaced with a warning. Every target is read before any is
        written, so an unreachable host stops the run with all files untouched. Files are
-       written atomically, mode 600; the previous one is kept as .env.bak (local) or
-       ~/.centcom-env.bak (host). `make deploy` runs this first.
-import One-time (and safe to repeat): read each host's .env and the local one and fill the
-       Environments. A key every host has with one value goes to CENTCOM; anything else
-       goes to that target's own Environment, so a sync afterwards changes nothing.
-       Existing 1Password values are never overwritten. Dry run unless --apply.
+       written atomically, mode 600; the previous one is kept as ~/.centcom-env.bak.
+       `make deploy` runs this first.
+import One-time (and safe to repeat): read each host's .env and fill the Environments. A
+       key every host has with one value goes to CENTCOM; anything else goes to that
+       host's own Environment, so a sync afterwards changes nothing. Existing
+       1Password values are never overwritten. Dry run unless --apply.
+render Print the .env a new host starts with (CENTCOM plus its own Environment) to
+       stdout; `make new-host` pipes it to the Pi. --bootstrap adds TS_AUTHKEY and
+       LAN_SUBNET from CENTCOM local, which provisioning needs once.
 
 `make sync-tailscale-ips` keeps TAILSCALE_IP_<HOST> in the CENTCOM Environment current.
 OP_ACCOUNT picks the 1Password account (default: the one in envlib.py).
@@ -42,20 +47,7 @@ def names(keys):
 
 def desired(op, targets):
     """{target: {KEY: value}} from the shared Environment plus each target's own."""
-    shared_id = op.find(envlib.SHARED)
-    if shared_id is None:
-        raise envlib.OnePasswordError(
-            f"no 1Password Environment named '{envlib.SHARED}' in {op.environ['OP_ACCOUNT']}; "
-            "create it, or fill it from the current files with `make env-import APPLY=1`")
-    shared = op.secrets(shared_id)
-    result = {}
-    for target in targets:
-        values = dict(shared)
-        own = op.find(envlib.environment_name(target))
-        if own:
-            values.update(op.secrets(own))
-        result[target] = values
-    return result
+    return {target: envlib.environment_values(op, target) for target in targets}
 
 
 def sync(args):
@@ -108,7 +100,7 @@ def sync(args):
 
 
 def plan_import(files, known):
-    """{environment name: {KEY: value}} from {target: {KEY: value}} (hosts and "local")."""
+    """{environment name: {KEY: value}} from {host: {KEY: value}}."""
     hosts = [h for h in known if h in files]
     shared = {}
     if hosts:
@@ -126,12 +118,12 @@ def plan_import(files, known):
 def import_files(args):
     known = envlib.hosts()
     files, failed = {}, False
-    for target in envlib.make_targets(known + ["local"], args.user):
+    for target in envlib.make_targets(known, args.user):
         try:
             values = envlib.parse(target.read())
         except OSError as error:
             print(f"{target.name}: SKIPPED ({error})", file=sys.stderr)
-            failed = failed or target.name != "local"
+            failed = True
             continue
         files[target.name] = {k: v for k, v in values.items()
                               if envlib.managed(k, v)}
@@ -172,18 +164,41 @@ def import_files(args):
     return 0
 
 
+def render(args):
+    host = envlib.resolve_targets(args.host, envlib.hosts())[0]
+    op = envlib.OnePassword()
+    try:
+        values = envlib.environment_values(op, host)
+        if args.bootstrap:
+            local = envlib.environment_values(op, "local")
+            values.update({k: local[k] for k in ("TS_AUTHKEY", "LAN_SUBNET") if local.get(k)})
+    except envlib.OnePasswordError as error:
+        print(f"1Password: {error}", file=sys.stderr)
+        return 1
+    for key, value in sorted(values.items()):
+        if envlib.managed(key, value):
+            print(f"{key}={value}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Sync .env files with 1Password Environments.")
     commands = ap.add_subparsers(dest="command", required=True)
     one = commands.add_parser("sync", help="write the 1Password values into the .env files")
-    one.add_argument("--host", default="all,local", help="all, local or host name(s), comma separated")
+    one.add_argument("--host", default="all", help="all or host name(s), comma separated")
     one.add_argument("--dry-run", action="store_true")
     one.add_argument("--show", action="store_true", help="print values instead of their lengths")
     one.add_argument("--user", help="SSH user, if not your local user")
     two = commands.add_parser("import", help="fill the Environments from the current .env files")
     two.add_argument("--apply", action="store_true", help="write to 1Password (default: dry run)")
     two.add_argument("--user", help="SSH user, if not your local user")
+    three = commands.add_parser("render", help="print the .env a new host starts with")
+    three.add_argument("host")
+    three.add_argument("--bootstrap", action="store_true",
+                       help="add TS_AUTHKEY and LAN_SUBNET (CENTCOM local) for provisioning")
     args = ap.parse_args(argv)
+    if args.command == "render":
+        return render(argparse.Namespace(host=args.host, bootstrap=args.bootstrap))
     return sync(args) if args.command == "sync" else import_files(args)
 
 

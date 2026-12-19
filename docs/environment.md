@@ -1,52 +1,59 @@
 # Environment and secrets
 
-Each host keeps a private `~/centcom/.env` (mode 600, never in git), and your
-workstation's checkout has one too: `make new-host` copies it to a new Pi, and
-`make policy-apply` and similar commands read it. `.env.sample` lists every key.
+**1Password is the source of truth.** Each Pi keeps a private `~/centcom/.env` (mode 600,
+never in git), generated from 1Password Environments: change a value in one place and
+`make env-sync` (or the next `make deploy`) carries it to every host. The Pis hold a
+plain file and no 1Password credential, so boot recovery, backups of `.env` and offline
+operation behave as before. `.env.sample` lists every key.
 
-**1Password is the source of truth.** The files are generated from 1Password
-Environments, so you change a value in one place and `make env-sync` (or the next
-`make deploy`) carries it to every host. The Pis hold a plain file and no 1Password
-credential, so boot recovery, backups of `.env` and offline operation behave as before.
+**This computer has no `.env`.** The few commands you run here that need a setting
+(`make policy-*`, `check-tailscale-dns`, `sync-tailscale-dns`, `check-services`,
+`dns-records`) read the Environments from 1Password when there is no file. Hosts always
+have the file, so they never ask 1Password. `op` must be signed in (the 1Password app's
+biometric unlock) for any of this.
 
 ## The Environments
 
 In the personal 1Password account (`my.1password.com`; set `OP_ACCOUNT` to use another):
 
-| Environment | Holds | Wins over |
+| Environment | Holds | Reaches |
 | --- | --- | --- |
-| `CENTCOM` | Settings every host shares | |
-| `CENTCOM southcom`, `CENTCOM northcom`, `CENTCOM eastcom` | That host's own keys and differing values | `CENTCOM` |
-| `CENTCOM local` | Workstation-only keys (this checkout's `.env`) | `CENTCOM` |
+| `CENTCOM` | Settings every host shares, including `TAILSCALE_IP_*` | Every host's `.env`, and this computer's commands |
+| `CENTCOM southcom`, `CENTCOM northcom`, `CENTCOM eastcom` | That host's own keys; wins over `CENTCOM` | That host's `.env` |
+| `CENTCOM local` | Workstation-only keys (Tailscale API credentials, the `new-host` auth key); wins over `CENTCOM` | Commands run here, never a host |
 
+Put a key only where it is used: a host's Environment holds what that host's services need,
+`CENTCOM local` what only your commands need, and `CENTCOM` what several hosts share.
 Edit them in the 1Password app (Developer > View Environments) or with `make env-set`.
-A host that needs the same key with a different value gets it in its own Environment.
 
 ## Changing a value
 
 ```sh
 make env-set KEY=SMTP_PASSWORD HOST=all            # set in CENTCOM, sync every host
 make env-set KEY=BACKUP_S3_BUCKET HOST=southcom    # that host's Environment only
-make env-set KEY=TS_API_KEY HOST=local             # workstation-only
-make env-set KEY=MCP VALUE=on HOST=southcom,local  # several; VALUE only for non-secrets
+make env-set KEY=TS_API_KEY HOST=local             # workstation commands only; no file
+make env-set KEY=MCP VALUE=on HOST=southcom        # VALUE only for non-secrets
 make env-set KEY=SMTP_PASSWORD HOST=all DRY_RUN=1  # report, write nothing
+make env-unset KEY=OLD_KEY,OTHER HOST=northcom     # remove from 1Password and the file
 ```
 
 - `HOST` is required, so a typo never writes to every host. `all` is every host in
-  `services.toml` (reached as `<host>.local`, like `make deploy`); `local` is this
-  checkout; join them with commas. `all` sets the shared Environment; naming a host sets
-  that host's, and the run says when a host Environment already overrides the shared key.
+  `services.toml` (reached as `<host>.local`, like `make deploy`) and sets the shared
+  Environment; naming a host sets that host's. The run says when a host Environment
+  already overrides a shared key.
 - Without `VALUE` the script prompts without echo (or reads one line from stdin), so a
   secret stays out of shell history and `ps`. An empty answer sets the key blank.
 - A key that is already set is **replaced, with a warning**. Values print only as
   lengths; add `SHOW=1` to see them.
-- `DIRECT=1` skips 1Password and edits the files over SSH. The next `make env-sync` puts
+- `make env-unset` removes keys from the Environment and the host's file in one write,
+  because sync never deletes. A key another Environment still supplies takes that value.
+- `DIRECT=1` skips 1Password and edits host files over SSH. The next `make env-sync` puts
   the 1Password values back, so use it only when 1Password is out of reach.
 
 ## Syncing
 
 ```sh
-make env-sync DRY_RUN=1    # what would change; default targets: every host and local
+make env-sync DRY_RUN=1    # what would change on every host
 make env-sync              # write it
 make env-sync HOST=southcom
 ```
@@ -54,15 +61,14 @@ make env-sync HOST=southcom
 `make deploy` runs the sync for its hosts first and stops if it fails (1Password locked,
 a host unreachable). `SKIP_ENV_SYNC=1 make deploy` skips it.
 
-- Run on your workstation. `op` signs in with the 1Password app (biometric unlock); the
-  hosts are only reached over SSH, as for a deploy.
+- Run on your workstation; the hosts are only reached over SSH, as for a deploy.
 - It upserts and **never deletes**. A key a file has that 1Password lacks is listed as
   "not in 1Password" and left alone; a value that differs is replaced with a warning.
-- Every target is read before any is written, so an unreachable host stops the run with
+- Every host is read before any is written, so an unreachable host stops the run with
   all files untouched; name the reachable hosts to carry on.
-- Writes are atomic and mode 600. The previous file is kept as `.env.bak` next to a local
-  `.env` and as `~/.centcom-env.bak` on a host (outside the checkout, because a stray
-  untracked file there fails the deploy's clean-tree check).
+- Writes are atomic and mode 600. The previous file is kept as `~/.centcom-env.bak`
+  (outside the checkout, because a stray untracked file there fails the deploy's
+  clean-tree check).
 - Values are written raw, with no quoting: `docker run --env-file` and `backup.sh` read
   them literally. A value must be a single line. Docker Compose expands `$` in `.env`, as
   it always has.
@@ -82,17 +88,20 @@ new-host` runs it for you). Do not edit the addresses by hand in 1Password or th
 
 ```sh
 make env-import            # dry run: which keys go where, no values
-make env-import APPLY=1    # create the Environments from the current .env files
-make env-sync DRY_RUN=1    # should change nothing on the hosts
+make env-import APPLY=1    # create the Environments from the hosts' current .env files
+make env-sync DRY_RUN=1    # should change nothing
 ```
 
-The import reads every host's `.env` and this checkout's. A key every host has with one
-value goes to `CENTCOM`; anything else goes to that target's own Environment, so nothing
-changes on a host. It lists keys the hosts disagree on, which is where to look for
-leftovers. It never overwrites a value already in 1Password and can be re-run.
+The import reads every host's `.env`. A key every host has with one value goes to
+`CENTCOM`; anything else goes to that host's own Environment, so nothing changes on a
+host. It lists keys the hosts disagree on, which is where to look for leftovers. It never
+overwrites a value already in 1Password and can be re-run. `CENTCOM local` is filled by
+hand with `make env-set ... HOST=local`.
 
-A new host (`make new-host`) needs a `CENTCOM <host>` Environment only if it has keys of
-its own; everything shared reaches it with the next sync.
+`make new-host` writes the new Pi's `.env` from the Environments (`python3
+scripts/env-sync.py render <host> --bootstrap` prints it): `CENTCOM`, the host's own
+Environment if it has one, plus `TS_AUTHKEY` and `LAN_SUBNET` from `CENTCOM local` for
+provisioning. It removes `TS_AUTHKEY` from the Pi afterwards.
 
 ## Why not resolve on the hosts
 

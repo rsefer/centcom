@@ -22,23 +22,22 @@ class SyncTests(Hosts, FakeOp):
         self.assertEqual(self.env("northcom"), "HOST=northcom\nBOTH=shared\nSHARED=s\n")
         self.assertIn("northcom: 2 added, 0 replaced, 0 unchanged; added: BOTH, SHARED", out)
 
-    def test_default_targets_include_local_and_its_own_environment(self):
+    def test_local_has_no_file_to_sync(self):
         self.set_environment("CENTCOM", {"SHARED": "s"})
-        self.set_environment("CENTCOM local", {"TS_OAUTH_CLIENT_ID": "workstation-only"})
-        self.assertEqual(self.sync()[0], 0)
-        self.assertEqual((self.local / ".env").read_text(),
-                         "A=1\nSECRET=old\nSHARED=s\nTS_OAUTH_CLIENT_ID=workstation-only\n")
-        self.assertNotIn("TS_OAUTH", self.env("southcom"))
+        code, _, err = self.sync("--host", "local")
+        self.assertIn("local has no .env", str(code) + err)
 
     def test_replaces_with_a_warning_keeps_unknown_keys_and_a_backup(self):
-        self.set_environment("CENTCOM", {"SECRET": "new-secret"})
-        code, out, _ = self.sync("--host", "local")
+        self.set_environment("CENTCOM", {"HOST": "new-value"})
+        code, out, _ = self.sync("--host", "southcom")
         self.assertEqual(code, 0)
-        self.assertIn("local: SECRET WARNING already set", out)
-        self.assertNotIn("new-secret", out)
-        self.assertIn("local: not in 1Password (left alone): A", out)
-        self.assertEqual((self.local / ".env").read_text(), "A=1\nSECRET=new-secret\n")
-        self.assertEqual((self.local / ".env.bak").read_text(), "A=1\nSECRET=old\n")
+        self.assertIn("southcom: HOST WARNING already set", out)
+        self.assertNotIn("new-value", out)
+        self.assertEqual(self.env("southcom"), "HOST=new-value\n")
+        self.assertEqual((self.root / "southcom" / ".centcom-env.bak").read_text(), "HOST=southcom\n")
+        (self.root / "southcom" / "centcom" / ".env").write_text("HOST=new-value\nA=1\n")
+        _, out, _ = self.sync("--host", "southcom")
+        self.assertIn("southcom: not in 1Password (left alone): A", out)
 
     def test_second_run_changes_nothing(self):
         self.set_environment("CENTCOM", {"K": "v"})
@@ -90,7 +89,6 @@ class ImportTests(Hosts, FakeOp):
                 f"SAME=1\n{IPS}DIFF={name}\nBLANK=\n")
         (self.root / "southcom" / "centcom" / ".env").write_text(
             f"SAME=1\n{IPS}DIFF=southcom\nBLANK=\nREPLICA=northcom.local\n")
-        (self.local / ".env").write_text("SAME=1\nTS_OAUTH_CLIENT_ID=x\nDIFF=local\n")
 
     def run_import(self, *argv):
         return self.run_script(env_sync.main, "import", *argv)
@@ -101,7 +99,7 @@ class ImportTests(Hosts, FakeOp):
         self.assertIn("'CENTCOM': 5 keys: BLANK, SAME, TAILSCALE_IP_EASTCOM, TAILSCALE_IP_NORTHCOM, "
                       "TAILSCALE_IP_SOUTHCOM", out)
         self.assertIn("'CENTCOM southcom': 2 keys: DIFF, REPLICA", out)
-        self.assertIn("'CENTCOM local': 2 keys: DIFF, TS_OAUTH_CLIENT_ID", out)
+        self.assertNotIn("CENTCOM local", out)
         self.assertIn("hosts hold different values for: DIFF", out)
         self.assertNotIn("northcom.local", out)
         self.assertEqual(self.op_state()["environments"], {})
@@ -114,18 +112,11 @@ class ImportTests(Hosts, FakeOp):
         self.assertEqual(self.environment("CENTCOM southcom"),
                          {"DIFF": "southcom", "REPLICA": "northcom.local"})
         self.assertEqual(self.environment("CENTCOM northcom"), {"DIFF": "northcom"})
-        self.assertEqual(self.environment("CENTCOM local"),
-                         {"DIFF": "local", "TS_OAUTH_CLIENT_ID": "x"})
         before = {n: self.env(n) for n in HOSTS}
         code, out, _ = self.run_script(env_sync.main, "sync", "--host", "all")
         self.assertEqual(code, 0, out)
         self.assertIn("Nothing to change", out)
         self.assertEqual({n: self.env(n) for n in HOSTS}, before)
-        # local only gains the shared keys it did not have (BLANK, the IPs), never loses its own
-        code, out, _ = self.run_script(env_sync.main, "sync", "--host", "local")
-        self.assertIn("added: BLANK", out)
-        self.assertEqual((self.local / ".env").read_text(),
-                         "SAME=1\nTS_OAUTH_CLIENT_ID=x\nDIFF=local\nBLANK=\n" + IPS)
 
     def test_existing_1password_values_win_and_a_rerun_creates_nothing(self):
         self.set_environment("CENTCOM", {"SAME": "from-1password"})
@@ -143,11 +134,33 @@ class ImportTests(Hosts, FakeOp):
         self.assertIn("every host must be readable", err)
         self.assertEqual(self.op_state()["environments"], {})
 
-    def test_a_missing_local_env_is_skipped(self):
-        (self.local / ".env").unlink()
-        code, out, _ = self.run_import()
+
+class RenderTests(Hosts, FakeOp):
+    def render(self, *argv):
+        return self.run_script(env_sync.main, "render", *argv)
+
+    def test_prints_shared_plus_the_hosts_own_values_sorted(self):
+        self.set_environment("CENTCOM", {"SHARED": "s", "BOTH": "shared"})
+        self.set_environment("CENTCOM southcom", {"BOTH": "mine", "ONLY": "x"})
+        self.set_environment("CENTCOM local", {"TS_AUTHKEY": "tskey", "LAN_SUBNET": "10.0.0.0/24",
+                                               "TS_API_KEY": "stays-on-the-workstation"})
+        code, out, _ = self.render("southcom")
         self.assertEqual(code, 0)
-        self.assertNotIn("CENTCOM local", out)
+        self.assertEqual(out, "BOTH=mine\nONLY=x\nSHARED=s\n")
+
+    def test_bootstrap_adds_only_the_provisioning_keys(self):
+        self.set_environment("CENTCOM", {"SHARED": "s"})
+        self.set_environment("CENTCOM local", {"TS_AUTHKEY": "tskey", "LAN_SUBNET": "10.0.0.0/24",
+                                               "TS_API_KEY": "stays-on-the-workstation"})
+        code, out, _ = self.render("eastcom", "--bootstrap")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "LAN_SUBNET=10.0.0.0/24\nSHARED=s\nTS_AUTHKEY=tskey\n")
+
+    def test_a_missing_shared_environment_fails_with_nothing_on_stdout(self):
+        code, out, err = self.render("southcom")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("make env-import", err)
 
 
 if __name__ == "__main__":

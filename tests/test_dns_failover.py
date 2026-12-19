@@ -106,7 +106,10 @@ class MainSurvivesNetworkErrors(unittest.TestCase):
     def run_main(self, directory, error):
         import contextlib, io, unittest.mock as mock
         env = {"STATE_DIRECTORY": directory}
+        (Path(directory) / ".env").write_text("")  # main() reads the host's .env from ROOT
         with mock.patch.dict("os.environ", env), \
+                mock.patch.object(failover, "ROOT", Path(directory)), \
+                mock.patch.object(failover.policy, "settings", return_value={}), \
                 mock.patch.object(failover.sync, "pihole_addresses", return_value=[("northcom", N)]), \
                 mock.patch.object(failover, "probe", return_value=True), \
                 mock.patch.object(failover, "local_tailscale_running", return_value=True), \

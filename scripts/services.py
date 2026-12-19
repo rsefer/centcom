@@ -423,9 +423,33 @@ def parse_env(text):
     return values
 
 
-def read_env(path=None, environment=None):
+def one_password_env():
+    """What a .env would hold on this computer: the CENTCOM and CENTCOM local Environments.
+
+    Empty (with a note on stderr) when 1Password cannot be read."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("envlib", HERE / "envlib.py")
+        envlib = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(envlib)
+        try:
+            return envlib.workstation_values()
+        except envlib.OnePasswordError as error:
+            reason = str(error)
+    except (OSError, ImportError) as error:
+        reason = str(error)
+    print(f"no .env here and 1Password could not be read: {reason}", file=sys.stderr)
+    return {}
+
+
+def read_env(path=None, environment=None, fallback=False):
+    """The .env settings. Hosts have the file; with `fallback`, a computer without one
+    (the workstation) reads the 1Password Environments instead."""
     env_file = Path(path) if path is not None else ROOT / ".env"
-    values = parse_env(env_file.read_text()) if env_file.exists() else {}
+    if env_file.exists():
+        values = parse_env(env_file.read_text())
+    else:
+        values = one_password_env() if fallback else {}
     environment = os.environ if environment is None else environment
     values.update({key: value for key, value in environment.items() if key == "VPN_DOMAIN"
                    or key.startswith("TAILSCALE_IP")})
@@ -469,7 +493,7 @@ def main(argv):
             which = args[0] if args else "primary"
             if which not in ("primary", "standby"):
                 raise ValueError("choose primary or standby")
-            env = read_env()
+            env = read_env(fallback=True)
             host, records = dns_records(config, which, env)
             if "--change-batch" in flags:
                 print(json.dumps(change_batch(host, records), indent=2))

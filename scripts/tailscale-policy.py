@@ -5,7 +5,8 @@
     tailscale-policy.py validate   run the server-side validation and `tests` (read-only)
     tailscale-policy.py apply      validate, show the diff, then replace the live policy
 
-Credentials (environment or .env, run from a trusted machine, not the Pis):
+Credentials (environment, .env, or the CENTCOM local 1Password Environment on a computer
+without a .env; run from a trusted machine, not the Pis):
 
     TS_OAUTH_CLIENT_ID / TS_OAUTH_CLIENT_SECRET   OAuth client with the `policy_file` scope
     TS_API_KEY                                    alternative: a user API key (expires <= 90 days)
@@ -15,6 +16,7 @@ the API rejects the write if someone edited the policy in the meantime.
 """
 
 import difflib
+import importlib.util
 import json
 import os
 import sys
@@ -28,13 +30,21 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "tailscale" / "policy.hujson"
 
 
-def settings(environ=os.environ, env_file=ROOT / ".env"):
+def settings(environ=os.environ, env_file=None):
+    """Credentials from the environment, else .env, else (no .env, default path) 1Password."""
     values = {}
+    default = env_file is None
+    env_file = ROOT / ".env" if default else env_file
     if env_file.exists():
         for line in env_file.read_text().splitlines():
             key, separator, value = line.partition("=")
             if separator and not key.strip().startswith("#"):
                 values[key.strip()] = value.strip().strip("\"'")
+    elif default:
+        spec = importlib.util.spec_from_file_location("centcom_services", Path(__file__).with_name("services.py"))
+        services = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(services)
+        values = services.one_password_env()
     for key in ("TS_OAUTH_CLIENT_ID", "TS_OAUTH_CLIENT_SECRET", "TS_API_KEY", "TS_TAILNET", "TS_API_BASE"):
         if environ.get(key):
             values[key] = environ[key]
@@ -58,7 +68,7 @@ def access_token(config):
         return config["TS_API_KEY"]
     client_id, secret = config.get("TS_OAUTH_CLIENT_ID"), config.get("TS_OAUTH_CLIENT_SECRET")
     if not client_id or not secret:
-        raise SystemExit("Set TS_OAUTH_CLIENT_ID and TS_OAUTH_CLIENT_SECRET (or TS_API_KEY) in .env")
+        raise SystemExit("Set TS_OAUTH_CLIENT_ID and TS_OAUTH_CLIENT_SECRET (or TS_API_KEY) in the environment, .env or 1Password")
     form = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": client_id,
                                    "client_secret": secret}).encode()
     req = urllib.request.Request(config.get("TS_API_BASE", "https://api.tailscale.com") + "/api/v2/oauth/token",

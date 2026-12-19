@@ -107,7 +107,7 @@ def main():
     parser.add_argument("--yes", action="store_true")
     args = parser.parse_args()
     config = policy.settings()
-    env = registry.parse_env((ROOT / ".env").read_text())
+    env = registry.read_env(ROOT / ".env", environment={}, fallback=True)
     known = {value: key.removeprefix("TAILSCALE_IP_").lower().replace("_", "-")
              for key, value in env.items() if key.startswith("TAILSCALE_IP_") and value}
 

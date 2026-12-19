@@ -43,16 +43,13 @@ class FakeHost:
 
 
 class Hosts(unittest.TestCase):
-    """Fake hosts in temp HOMEs plus a local checkout; run_main drives env-set against them."""
+    """Fake hosts in temp HOMEs; run_script drives a script's main() against them."""
 
     def setUp(self):
         super().setUp()
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.local = self.root / "local"
-        self.local.mkdir()
-        (self.local / ".env").write_text("A=1\nSECRET=old\n")
         self.remotes = {}
         for name in HOSTS:
             home = self.root / name
@@ -73,7 +70,6 @@ class Hosts(unittest.TestCase):
 
         with patch.object(envlib, "hosts", return_value=HOSTS), \
                 patch.object(envlib, "Remote", fake_remote), \
-                patch.object(envlib, "ROOT", self.local), \
                 patch("sys.stdin", io.StringIO(stdin)), \
                 redirect_stdout(out), redirect_stderr(err):
             try:
@@ -120,8 +116,10 @@ class UpdateTests(unittest.TestCase):
 
     def test_targets(self):
         self.assertEqual(envlib.resolve_targets("all", HOSTS), HOSTS)
-        self.assertEqual(envlib.resolve_targets("local, southcom,all", HOSTS),
+        self.assertEqual(envlib.resolve_targets("local, southcom,all", HOSTS, allow_local=True),
                          ["local", "southcom", "eastcom", "northcom"])
+        with self.assertRaisesRegex(SystemExit, "local has no .env"):
+            envlib.resolve_targets("all,local", HOSTS)
         self.assertEqual(envlib.resolve_targets("northcom.local", HOSTS), ["northcom"])
         with self.assertRaisesRegex(SystemExit, "unknown host 'southcm'"):
             envlib.resolve_targets("southcm", HOSTS)
@@ -140,43 +138,40 @@ class DirectTests(Hosts):
             mode = stat.S_IMODE((self.root / name / "centcom" / ".env").stat().st_mode)
             self.assertEqual(mode, 0o600)
         self.assertNotIn("s3cret", out)
-        self.assertEqual((self.local / ".env").read_text(), "A=1\nSECRET=old\n")
 
     def test_one_host_only(self):
         self.assertEqual(self.run_cmd("K", "--host", "northcom", "--value", "v")[0], 0)
         self.assertIn("K=v", self.env("northcom"))
         self.assertNotIn("K=", self.env("southcom"))
 
-    def test_replace_warns_hides_values_and_keeps_a_backup(self):
-        code, out, _ = self.run_cmd("SECRET", "--host", "local", "--value", "brand-new")
+    def test_replace_warns_hides_values_and_keeps_a_backup_outside_the_checkout(self):
+        code, out, _ = self.run_cmd("HOST", "--host", "southcom", "--value", "other-value")
         self.assertEqual(code, 0)
-        self.assertIn("local: WARNING already set", out)
-        self.assertNotIn("brand-new", out)
-        self.assertEqual((self.local / ".env").read_text(), "A=1\nSECRET=brand-new\n")
-        backup = self.local / ".env.bak"
-        self.assertEqual(backup.read_text(), "A=1\nSECRET=old\n")
-        self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
-
-    def test_remote_replace_keeps_backup_outside_the_checkout(self):
-        self.run_cmd("HOST", "--host", "southcom", "--value", "other", "--show")
-        self.assertEqual(self.env("southcom"), "HOST=other\n")
+        self.assertIn("southcom: WARNING already set", out)
+        self.assertNotIn("other-value", out)
+        self.assertEqual(self.env("southcom"), "HOST=other-value\n")
         home = self.root / "southcom"
-        self.assertEqual((home / ".centcom-env.bak").read_text(), "HOST=southcom\n")
+        backup = home / ".centcom-env.bak"
+        self.assertEqual(backup.read_text(), "HOST=southcom\n")
+        self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
         self.assertEqual(sorted(p.name for p in (home / "centcom").iterdir()), [".env"])
 
+    def test_show_prints_the_values(self):
+        _, out, _ = self.run_cmd("HOST", "--host", "southcom", "--value", "new", "--show")
+        self.assertIn("'southcom' -> 'new'", out)
+
     def test_unchanged_value_writes_nothing(self):
-        code, out, _ = self.run_cmd("SECRET", "--host", "local", "--value", "old")
+        code, out, _ = self.run_cmd("HOST", "--host", "southcom", "--value", "southcom")
         self.assertEqual(code, 0)
-        self.assertIn("local: unchanged", out)
+        self.assertIn("southcom: unchanged", out)
         self.assertIn("Nothing to change", out)
-        self.assertFalse((self.local / ".env.bak").exists())
+        self.assertFalse((self.root / "southcom" / ".centcom-env.bak").exists())
 
     def test_dry_run_writes_nothing(self):
-        code, out, _ = self.run_cmd("NEW", "--host", "all,local", "--value", "v", "--dry-run")
+        code, out, _ = self.run_cmd("NEW", "--host", "all", "--value", "v", "--dry-run")
         self.assertEqual(code, 0)
-        self.assertIn("Dry run: 4 of 4 would change", out)
+        self.assertIn("Dry run: 3 of 3 would change", out)
         self.assertEqual(self.env("northcom"), "HOST=northcom\n")
-        self.assertEqual((self.local / ".env").read_text(), "A=1\nSECRET=old\n")
 
     def test_unreachable_host_stops_everything_before_any_write(self):
         (self.root / "eastcom" / "centcom" / ".env").unlink()
@@ -187,17 +182,18 @@ class DirectTests(Hosts):
         self.assertEqual(self.env("northcom"), "HOST=northcom\n")
 
     def test_blank_value_from_empty_stdin_line(self):
-        self.assertEqual(self.run_cmd("OPT", "--host", "local", stdin="\n")[0], 0)
-        self.assertEqual((self.local / ".env").read_text(), "A=1\nSECRET=old\nOPT=\n")
+        self.assertEqual(self.run_cmd("OPT", "--host", "northcom", stdin="\n")[0], 0)
+        self.assertEqual(self.env("northcom"), "HOST=northcom\nOPT=\n")
 
     def test_rejects_bad_input(self):
-        for argv, message in [(("bad-key", "--host", "local", "--value", "v"), "invalid key"),
-                              (("K", "--host", "local", "--value", "a\nb"), "single line"),
-                              (("K", "--host", "nope", "--value", "v"), "unknown host")]:
+        for argv, message in [(("bad-key", "--host", "northcom", "--value", "v"), "invalid key"),
+                              (("K", "--host", "northcom", "--value", "a\nb"), "single line"),
+                              (("K", "--host", "nope", "--value", "v"), "unknown host"),
+                              (("K", "--host", "local", "--value", "v"), "local has no .env")]:
             with self.subTest(argv=argv):
                 code, _, err = self.run_cmd(*argv)
                 self.assertIn(message, str(code) + err)
-        self.assertEqual((self.local / ".env").read_text(), "A=1\nSECRET=old\n")
+        self.assertEqual(self.env("northcom"), "HOST=northcom\n")
 
 
 class OnePasswordTests(Hosts, FakeOp):
@@ -210,7 +206,6 @@ class OnePasswordTests(Hosts, FakeOp):
         self.assertEqual(self.environment("CENTCOM"), {"NEW_KEY": "s3cret"})
         for name in HOSTS:
             self.assertEqual(self.env(name), f"HOST={name}\nNEW_KEY=s3cret\n")
-        self.assertEqual((self.local / ".env").read_text(), "A=1\nSECRET=old\n")
         self.assertNotIn("s3cret", out)
         accounts = {call["account"] for call in self.op_state()["calls"]}
         self.assertEqual(accounts, {"my.1password.com"})
@@ -236,11 +231,27 @@ class OnePasswordTests(Hosts, FakeOp):
         self.assertIn("K=new", self.env("southcom"))
 
     def test_dry_run_changes_nothing_anywhere(self):
-        code, out, _ = self.run_cmd("K", "--host", "all,local", "--value", "v", "--dry-run")
+        code, out, _ = self.run_cmd("K", "--host", "all", "--value", "v", "--dry-run")
         self.assertEqual(code, 0)
         self.assertIn("Dry run: nothing written", out)
         self.assertEqual(self.op_state()["environments"], {})
         self.assertEqual(self.env("northcom"), "HOST=northcom\n")
+
+    def test_local_only_changes_its_environment_and_touches_no_file(self):
+        code, out, _ = self.run_cmd("TS_API_KEY", "--host", "local", "--value", "k")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.environment("CENTCOM local"), {"TS_API_KEY": "k"})
+        self.assertIn("reads 1Password directly", out)
+        for name in HOSTS:
+            self.assertEqual(self.env(name), f"HOST={name}\n")
+
+    def test_local_and_hosts_together_sync_only_the_hosts(self):
+        self.set_environment("CENTCOM", {})
+        code, out, _ = self.run_cmd("K", "--host", "local,northcom", "--value", "v")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.environment("CENTCOM local"), {"K": "v"})
+        self.assertIn("K=v", self.env("northcom"))
+        self.assertNotIn("K=", self.env("southcom"))
 
     def test_1password_failure_stops_before_any_file_is_touched(self):
         (self.bin / "op").unlink()
@@ -330,8 +341,8 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("env-sync.py", skipped)
         self.assertIn("remote-deploy.sh", skipped)
 
-    def test_env_sync_defaults_to_every_host_and_local(self):
-        self.assertIn('--host "all,local"', self.make("-n", "env-sync").stdout)
+    def test_env_sync_defaults_to_every_host(self):
+        self.assertIn('--host "all"', self.make("-n", "env-sync").stdout)
 
 
 if __name__ == "__main__":

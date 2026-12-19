@@ -9,7 +9,7 @@ adlists and allow/deny lists to eastcom hourly; changes made on eastcom may be
 overwritten. Its administrator API is exposed only on eastcom's Tailscale IP,
 port 18085. Set `PIHOLE_NORTHCOM_PASSWORD` to a primary Pi-hole administrator
 or application password and `PIHOLE_EASTCOM_PASSWORD` to the secondary's administrator
-password in the shared `.env`; keep this file private. The secondary updates
+password in the shared `CENTCOM` Environment (`.env` on the hosts); keep both private. The secondary updates
 gravity after each synchronization. Both resolvers must be configured on clients
 before DNS redundancy is effective; merely running a second Pi-hole does not
 change client DNS settings. Test both resolvers and recovery before changing
