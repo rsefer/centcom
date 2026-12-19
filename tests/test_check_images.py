@@ -1,6 +1,9 @@
+import contextlib
 import importlib.util
+import io
 from pathlib import Path
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check-images.py"
@@ -98,6 +101,58 @@ class CheckImagesTests(unittest.TestCase):
         text += (SCRIPT.parents[1] / "docker-compose.northcom.yml").read_text()
         for name in images.UPSTREAM:
             self.assertIn(name, text)
+
+    def test_render_lists_only_non_empty_sections(self):
+        text = images.render(3, 1, ["a: x has a newer build in its registry"], [], [])
+        self.assertIn("Checked 3 images on 1 host(s).", text)
+        self.assertIn("Newer build of the same tag (make deploy pulls it):\n  - a: x has", text)
+        self.assertNotIn("Newer upstream release", text)
+        self.assertNotIn("up to date", text)
+        self.assertIn("Everything is up to date.", images.render(1, 1, [], [], []))
+        self.assertIn("Nothing is known to be behind.", images.render(1, 1, [], [], ["a: down"]))
+
+
+class LocalEmailTests(unittest.TestCase):
+    def run_main(self, argv, report, sent=True):
+        alerts = mock.Mock()
+        alerts.send_email.return_value = sent
+        alerts.settings.return_value = {"DNS_ALERT_TO": "me@example.com"}
+        real_load = images.load_script
+        with mock.patch.object(images, "collect_local", return_value=report), \
+                mock.patch.object(images, "fetch_releases", return_value=EXECUTOR), \
+                mock.patch.object(images, "load_script",
+                                  side_effect=lambda n, f: alerts if n == "alerts" else real_load(n, f)), \
+                mock.patch.object(images.socket, "gethostname", return_value="southcom.local"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return images.main(["check-images.py"] + argv), alerts
+
+    def test_emails_the_behind_list_and_exits_zero(self):
+        code, alerts = self.run_main(["--local", "--email"], images.parse(OUTPUT))
+        self.assertEqual(code, 0)
+        subject, body = alerts.send_email.call_args.args[1:]
+        self.assertEqual(subject, "centcom: 2 image(s) behind on southcom")
+        self.assertIn("postgres:17-alpine has a newer build", body)
+        self.assertIn("pinned 2.0.0-beta.80, upstream has 2.0.0-beta.94", body)
+        self.assertIn("Nothing was changed", body)
+
+    def test_nothing_behind_sends_nothing(self):
+        report = images.parse("image|henrygd/beszel:latest|b@sha256:s,|sha256:s\n")
+        code, alerts = self.run_main(["--local", "--email"], report)
+        self.assertEqual(code, 0)
+        alerts.send_email.assert_not_called()
+
+    def test_failed_email_exits_nonzero(self):
+        code, _ = self.run_main(["--local", "--email"], images.parse(OUTPUT), sent=False)
+        self.assertEqual(code, 1)
+
+    def test_without_email_flag_behind_exits_one_and_sends_nothing(self):
+        code, alerts = self.run_main(["--local"], images.parse(OUTPUT))
+        self.assertEqual(code, 1)
+        alerts.send_email.assert_not_called()
+
+    def test_local_rejects_a_host(self):
+        code, _ = self.run_main(["--local", "northcom"], images.parse(OUTPUT))
+        self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

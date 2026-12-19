@@ -15,13 +15,22 @@ registry, so only the upstream check applies to them. An unreachable registry or
 as "could not check", not as a problem. Set GITHUB_TOKEN to raise GitHub's
 60 requests an hour limit. Exits 1 when something is behind.
 
-    check-images.py [host|all]
+    check-images.py [host|all]        from the workstation, over SSH
+    check-images.py --local --email   on a host: check its own containers and
+                                      email what is behind
+
+Cron runs the second form weekly on every host (setup-cron.sh installs it), so a
+stale image or an upstream release is noticed without remembering to look. It
+emails only when something is behind, using the SMTP_* and DNS_ALERT_* settings in
+.env (see alerts.py), and never changes or deploys anything.
 """
 
+import argparse
 import importlib.util
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import urllib.request
@@ -58,11 +67,15 @@ done
 """
 
 
-def load_check_hosts():
-    spec = importlib.util.spec_from_file_location("check_hosts", ROOT / "scripts" / "check-hosts.py")
+def load_script(name, filename):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_check_hosts():
+    return load_script("check_hosts", "check-hosts.py")
 
 
 def parse(output):
@@ -161,20 +174,68 @@ def collect(hosts, host, target):
     return parse(result.stdout)
 
 
+def collect_local():
+    """Check the containers running on this machine."""
+    try:
+        result = subprocess.run(["sh", "-s"], input=REMOTE, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"unreachable": str(error)}
+    if result.returncode != 0:
+        return {"unreachable": (result.stderr.strip().splitlines() or ["docker check failed"])[-1]}
+    return parse(result.stdout)
+
+
+SECTIONS = (("Newer build of the same tag (make deploy pulls it)", 0),
+            ("Newer upstream release than the pinned version", 1),
+            ("Could not check", 2))
+
+
+def render(count, host_count, builds, behind, unchecked):
+    """The report as text: a summary line, then each non-empty section."""
+    lines = [f"Checked {count} images on {host_count} host(s)."]
+    groups = (builds, behind, unchecked)
+    for title, index in SECTIONS:
+        if groups[index]:
+            lines += ["", f"{title}:"] + [f"  - {line}" for line in groups[index]]
+    if not builds and not behind:
+        lines.append("Everything is up to date." if not unchecked else "Nothing is known to be behind.")
+    return "\n".join(lines)
+
+
+def email_body(report):
+    return (f"{report}\n\nNothing was changed. To update, bump the pinned tag in the Compose "
+            "file and run make deploy; make deploy alone pulls newer builds of the same tag.\n"
+            "(scripts/check-images.py, weekly from cron; see docs/deploying.md.)\n")
+
+
 def main(argv):
-    hosts = load_check_hosts()
-    target = argv[1] if len(argv) > 1 else "all"
-    if target != "all" and not hosts.SAFE_NAME.match(target):
-        print("Invalid host", file=sys.stderr)
-        return 2
-    names = hosts.discover_hosts() if target == "all" else [target]
-    if not names:
-        print("No host Compose files found.", file=sys.stderr)
+    parser = argparse.ArgumentParser(prog="check-images.py", description=__doc__.split("\n")[0])
+    parser.add_argument("host", nargs="?", default="all", help="an SSH host, or all (default)")
+    parser.add_argument("--local", action="store_true", help="check this machine's containers, not over SSH")
+    parser.add_argument("--email", action="store_true", help="email the report when something is behind")
+    try:
+        args = parser.parse_args(argv[1:])
+    except SystemExit as error:
+        return 2 if error.code else 0
+    if args.local and args.host != "all":
+        print("--local checks this machine; do not name a host", file=sys.stderr)
         return 2
     reports = {}
-    for host in names:
-        print(f"Checking {host}", file=sys.stderr)
-        reports[host] = collect(hosts, host, target)
+    if args.local:
+        reports[socket.gethostname().split(".")[0]] = collect_local()
+    else:
+        hosts = load_check_hosts()
+        target = args.host
+        if target != "all" and not hosts.SAFE_NAME.match(target):
+            print("Invalid host", file=sys.stderr)
+            return 2
+        names = hosts.discover_hosts() if target == "all" else [target]
+        if not names:
+            print("No host Compose files found.", file=sys.stderr)
+            return 2
+        for host in names:
+            print(f"Checking {host}", file=sys.stderr)
+            reports[host] = collect(hosts, host, target)
 
     releases = {}
     for ref in {ref for r in reports.values() for ref in r.get("images", {})}:
@@ -189,17 +250,15 @@ def main(argv):
 
     builds, behind, unchecked = analyze(reports, releases)
     count = sum(len(r.get("images", {})) for r in reports.values())
-    print(f"Checked {count} images on {len(reports)} host(s).")
-    for title, lines in (("Newer build of the same tag (make deploy pulls it)", builds),
-                         ("Newer upstream release than the pinned version", behind),
-                         ("Could not check", unchecked)):
-        if lines:
-            print(f"\n{title}:")
-            for line in lines:
-                print(f"  - {line}")
+    report = render(count, len(reports), builds, behind, unchecked)
+    print(report)
     if not builds and not behind:
-        print("Everything is up to date." if not unchecked else "Nothing is known to be behind.")
         return 0
+    if args.email:
+        names = ", ".join(sorted(reports))
+        subject = f"centcom: {len(builds) + len(behind)} image(s) behind on {names}"
+        alerts = load_script("alerts", "alerts.py")
+        return 0 if alerts.send_email(alerts.settings(), subject, email_body(report)) else 1
     return 1
 
 

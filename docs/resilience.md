@@ -108,6 +108,7 @@ them, nothing is sent and nothing fails.
 | Restore drill failed | `restore-drill.py`, on the host | Immediately, with each failing archive; see [Restore drill](backups.md#restore-drill) |
 | Disk nearly full | `alert-watch.py`, on each host | A filesystem holding `/`, `/var/lib/docker` or `~/centcom-backups` is at 85% or more for 15 minutes; it clears below 80% |
 | Restore drill overdue | `alert-watch.py`, on each host | No passing drill in `~/centcom-backups/.last-drill` for 45 days |
+| Images behind | `check-images.py`, weekly from cron on each host | A container's tag has a newer build in its registry, or a pinned image is behind its newest upstream release; see [Checking for outdated images](deploying.md#checking-for-outdated-images). Reports only, never deploys |
 | Host or application down | `alert-watch.py`, on one host (and eastcom for that host) | Still failing after 3 runs (15 minutes) |
 
 `alert-watch.py` runs from cron every 5 minutes on every host; `setup-cron.sh`

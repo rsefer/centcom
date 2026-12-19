@@ -61,6 +61,15 @@ application. An unreachable registry or GitHub is listed as "could not check", a
 `GITHUB_TOKEN` raises GitHub's 60 requests an hour limit. The command exits 1 when
 something is behind. `make check-images HOST=northcom.local` checks one SSH host.
 
+Every host also runs the check itself weekly (`check-images.py --local --email`,
+Mondays at 07:00 host time, installed by `setup-cron.sh` so `make deploy` adds it;
+the log is `~/centcom/check-images.log`). Each host checks only its own containers
+and emails the "behind" list to `DNS_ALERT_TO` when anything is behind (and
+nothing when all is current), with the same SMTP settings as the other
+[alerts](resilience.md#alerts). It only reports: bump the pinned tag in the Compose
+file and `make deploy` yourself. `python3 scripts/check-images.py --local` on a
+host shows the report without emailing.
+
 ### Disk cleanup
 
 `make reload` (so every deploy) ends by deleting images that the pull or build
