@@ -3,8 +3,8 @@
 
 Dry run by default; pass --apply to write. The addresses live in the shared CENTCOM
 1Password Environment (every host needs every host's address); this updates that
-Environment, then runs the env sync so the local .env and ~/centcom/.env on each host
-listed in services.toml follow. Missing host keys are added. Pass
+Environment, then runs the env sync so ~/centcom/.env on each host listed in
+services.toml follows. Missing host keys are added. Pass
 --deploy (implies --apply) to run `make deploy HOST=<h>` for changed hosts.
 
 Usage: scripts/sync-tailscale-ips.py [--apply] [--deploy] [--user rsefer]
@@ -114,18 +114,12 @@ def main():
     print("Tailscale IPs:", ", ".join(f"{h}={ip}" for h, ip in wanted.items()))
 
     changed = []
-    targets = [("local", ROOT / ".env")] + [(h, None) for h in names]
-    for name, path in targets:
-        if path:
-            if not path.exists():
-                continue
-            text = path.read_text()
-        else:
-            r = ssh(args.user, name, "cat ~/centcom/.env")
-            if r.returncode:
-                print(f"{name}: SKIPPED ({r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'ssh failed'})")
-                continue
-            text = r.stdout
+    for name in names:
+        r = ssh(args.user, name, "cat ~/centcom/.env")
+        if r.returncode:
+            print(f"{name}: SKIPPED ({r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'ssh failed'})")
+            continue
+        text = r.stdout
         new, changes = rewrite(text, wanted)
         if not changes:
             print(f"{name}: up to date")

@@ -20,7 +20,8 @@ spec.loader.exec_module(registry)
 
 def settings():
     return registry.read_env(ROOT / ".env",
-                             environment={key: value for key, value in os.environ.items() if value})
+                             environment={key: value for key, value in os.environ.items() if value},
+                             fallback=True)
 
 
 def dns_lookup(server, hostname):

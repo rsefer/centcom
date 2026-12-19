@@ -5,7 +5,7 @@
     sync-tailscale-dns.py --apply    write it
 
 Pi-hole hosts come from [services.pihole].placement in services.toml; their
-Tailscale IPs come from TAILSCALE_IP_<HOST> in .env. The public fallback resolvers in
+Tailscale IPs come from TAILSCALE_IP_<HOST> in .env (or 1Password when this computer has none). The public fallback resolvers in
 [dns].fallback follow the Pi-holes. Only the nameserver list is
 replaced (existing useWithExitNode flags are kept, new entries get true); the
 "Override DNS servers" toggle, MagicDNS, split DNS and search domains are left
@@ -29,7 +29,7 @@ spec.loader.exec_module(registry)
 
 def pihole_addresses():
     config = registry.load(ROOT / "services.toml")
-    env = registry.parse_env((ROOT / ".env").read_text())
+    env = registry.read_env(ROOT / ".env", environment={}, fallback=True)
     result = []
     for host in registry.pihole_hosts(config):
         key = registry.ip_var(host)

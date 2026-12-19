@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-ENV_SYNC_HOSTS := all,local
+ENV_SYNC_HOSTS := all
 
 .PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
@@ -52,7 +52,7 @@ env-unset: ## Remove .env entries from 1Password and the files: make env-unset K
 	@test -n "$(KEY)" -a -n "$(HOST)" || { echo "Usage: make env-unset KEY=NAME[,NAME] HOST=all|local|<host>[,<host>] [DRY_RUN=1] [DIRECT=1]" >&2; exit 2; }
 	python3 scripts/env-set.py "$(KEY)" --host "$(HOST)" --unset $(if $(DRY_RUN),--dry-run) $(if $(DIRECT),--direct)
 
-env-sync: ## Write the 1Password Environments into every .env: make env-sync [HOST=all,local] [DRY_RUN=1]
+env-sync: ## Write the 1Password Environments into every host's .env: make env-sync [HOST=all] [DRY_RUN=1]
 	python3 scripts/env-sync.py sync --host "$(or $(HOST),$(ENV_SYNC_HOSTS))" $(if $(DRY_RUN),--dry-run) $(if $(SHOW),--show)
 
 env-import: ## Fill the 1Password Environments from the current .env files (dry run unless APPLY=1)

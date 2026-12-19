@@ -21,7 +21,6 @@ class TailscaleIpsTests(Hosts, FakeOp):
         self.set_environment("CENTCOM", self.old)
         for name in HOSTS:
             self.write_env(self.root / name / "centcom" / ".env", f"HOST={name}\n")
-        self.write_env(self.local / ".env", "A=1\n")
 
     def write_env(self, path, extra):
         path.write_text(extra + "".join(f"{k}={v}\n" for k, v in self.old.items()))
@@ -34,7 +33,6 @@ class TailscaleIpsTests(Hosts, FakeOp):
             with patch("sys.argv", ["sync-tailscale-ips", *args]), \
                     patch.object(ips, "tailscale_ips", return_value=TAILSCALE), \
                     patch.object(ips, "hosts", return_value=HOSTS), \
-                    patch.object(ips, "ROOT", self.local), \
                     patch.object(ips, "ssh", ssh):
                 return ips.main()
 
@@ -55,7 +53,6 @@ class TailscaleIpsTests(Hosts, FakeOp):
         for name in HOSTS:
             self.assertIn("TAILSCALE_IP_NORTHCOM=100.0.0.2", self.env(name))
             self.assertNotIn("100.0.0.9", self.env(name))
-        self.assertIn("TAILSCALE_IP_NORTHCOM=100.0.0.2", (self.local / ".env").read_text())
         self.assertIn("Redeploy: make deploy HOST=eastcom", out)
 
     def test_a_second_run_has_nothing_to_do(self):

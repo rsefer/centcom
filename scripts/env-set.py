@@ -8,14 +8,15 @@ Usage: scripts/env-set.py KEY --host all|local|NAME[,NAME...] [--value VALUE]
 Targets (--host is required, so a typo never writes to every host):
   all    every host in services.toml, reached as <host>.local
   NAME   one host from services.toml
-  local  the .env in this checkout (the copy `make new-host` hands to new Pis)
+  local  this computer: it has no .env, so only its 1Password Environment changes
+         ("CENTCOM local"), which the workstation commands read directly
 Combine them with commas, e.g. `--host all,local`.
 
 1Password holds the values. `all` sets KEY in the shared Environment (CENTCOM); a host
 name or `local` sets it in that target's own Environment ("CENTCOM <name>"), which wins
-over the shared one. The script then runs the sync (scripts/env-sync.py) for those
-targets, so the files follow. With --direct it skips 1Password and edits the files over
-SSH; the next env-sync reverts that, so use it only when 1Password is out of reach.
+over the shared one. The script then runs the sync (scripts/env-sync.py) for the hosts,
+so their files follow. With --direct it skips 1Password and edits the files over SSH;
+the next env-sync reverts that, so use it only when 1Password is out of reach.
 
 --unset removes the key(s) instead: from the Environment the --host names (all = the
 shared one) and from the targets' files, which sync never does on its own. A key still
@@ -82,6 +83,7 @@ def environments_to_set(spec_text):
 
 
 def via_1password(args, targets, value):
+    """`targets` are hosts (files to sync); the Environments come from args.host."""
     op = envlib.OnePassword()
     try:
         for name in environments_to_set(args.host):
@@ -104,7 +106,10 @@ def via_1password(args, targets, value):
         print(f"1Password: {error}", file=sys.stderr)
         return 1
     if args.dry_run:
-        print(f"Dry run: nothing written. Then it would sync: {', '.join(targets)}")
+        print("Dry run: nothing written." + (f" Then it would sync: {', '.join(targets)}" if targets else ""))
+        return 0
+    if not targets:
+        print("No host files to sync: this computer reads 1Password directly.")
         return 0
     return load_sync().main(["sync", "--host", ",".join(targets)]
                        + (["--show"] if args.show else [])
@@ -125,8 +130,7 @@ def unset(args, targets, keys):
                 for key in present:
                     if not args.dry_run:
                         op.delete(identifier, key)
-            module = load_sync()
-            wanted = module.desired(op, targets) if not args.dry_run else None
+            wanted = envlib_desired(op, targets) if not args.dry_run else None
         except envlib.OnePasswordError as error:
             print(f"1Password: {error}", file=sys.stderr)
             return 1
@@ -156,6 +160,10 @@ def unset(args, targets, keys):
     return envlib.commit(plans, args.dry_run, "Redeploy for containers to pick it up: make deploy")
 
 
+def envlib_desired(op, targets):
+    return {target: envlib.environment_values(op, target) for target in targets}
+
+
 def load_sync():
     return envlib.load_script("env-sync.py")
 
@@ -177,15 +185,18 @@ def main(argv=None):
     for key in keys:
         if not envlib.KEY.match(key):
             raise SystemExit(f"invalid key '{key}': use letters, digits and underscores")
-    targets = envlib.resolve_targets(args.host, envlib.hosts())
+    targets = envlib.resolve_targets(args.host, envlib.hosts(), allow_local=True)
+    if args.direct and "local" in targets:
+        raise SystemExit("local has no .env to edit; drop --direct to change its 1Password Environment")
+    hosts = [t for t in targets if t != "local"]
     if args.unset:
-        return unset(args, targets, keys)
+        return unset(args, hosts, keys)
     value = read_value(args)
     if any(c in value for c in "\r\n\0"):
         raise SystemExit("the value must be a single line")
     if args.direct:
-        return direct(args, targets, value)
-    return via_1password(args, targets, value)
+        return direct(args, hosts, value)
+    return via_1password(args, hosts, value)
 
 
 if __name__ == "__main__":

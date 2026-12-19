@@ -48,18 +48,25 @@ def hosts():
     return sorted(registry.load(ROOT / "services.toml")["hosts"])
 
 
-def resolve_targets(spec_text, known):
-    """Expand a --host value into an ordered list of unique targets (hosts, and "local")."""
+def resolve_targets(spec_text, known, allow_local=False):
+    """Expand a --host value into an ordered list of unique targets.
+
+    `local` is the workstation: it has a 1Password Environment but no file, so only the
+    commands that change Environments accept it (allow_local)."""
     targets = []
     for name in (part.strip().removesuffix(".local") for part in spec_text.split(",")):
         names = known if name == "all" else [name]
         for item in names:
+            if item == "local" and not allow_local:
+                raise SystemExit("local has no .env to write: its values are read from 1Password "
+                                 "(CENTCOM local) when a command needs them")
             if item != "local" and item not in known:
-                raise SystemExit(f"unknown host '{item}'; use all, local or one of: {', '.join(known)}")
+                raise SystemExit(f"unknown host '{item}'; use all"
+                                 f"{', local' if allow_local else ''} or one of: {', '.join(known)}")
             if item not in targets:
                 targets.append(item)
     if not targets:
-        raise SystemExit("--host needs all, local or a host name")
+        raise SystemExit("--host needs all or a host name")
     return targets
 
 
@@ -117,33 +124,6 @@ def describe(old, value, show):
     return f"WARNING already set ({shown}); replacing{extra}", True
 
 
-class Local:
-    name = "local"
-
-    def __init__(self):
-        self.path = ROOT / ".env"
-
-    def read(self):
-        if not self.path.exists():
-            raise OSError(f"{self.path} does not exist; copy .env.sample to .env first")
-        return self.path.read_text()
-
-    def write(self, text):
-        backup = self.path.with_name(".env.bak")
-        backup.touch(mode=0o600)
-        backup.chmod(0o600)
-        backup.write_text(self.path.read_text())
-        handle, temp = tempfile.mkstemp(prefix=".env.", dir=self.path.parent)
-        try:
-            with os.fdopen(handle, "w") as out:
-                out.write(text)
-            os.chmod(temp, 0o600)
-            os.replace(temp, self.path)
-        finally:
-            if os.path.exists(temp):
-                os.unlink(temp)
-
-
 class Remote:
     def __init__(self, name, user):
         self.name = name
@@ -168,7 +148,7 @@ class Remote:
 
 
 def make_targets(names, user=None):
-    return [Local() if n == "local" else Remote(n, user) for n in names]
+    return [Remote(n, user) for n in names]
 
 
 def commit(plans, dry_run, label):
@@ -184,8 +164,8 @@ def commit(plans, dry_run, label):
             print(f"{target.name}: WRITE FAILED ({error})", file=sys.stderr)
             return 1
     if pending:
-        print(f"Written to {len(pending)} of {len(plans)}. Old files are kept as .env.bak "
-              f"(local) or ~/.centcom-env.bak (hosts). {label}")
+        print(f"Written to {len(pending)} of {len(plans)}. Each host keeps its previous file as "
+              f"~/.centcom-env.bak. {label}")
     else:
         print("Nothing to change.")
     return 0
@@ -245,3 +225,24 @@ class OnePassword:
         verb = "edit" if exists else "create"
         self.run("environment", "secret", verb, name, "-", "--environment", environment_id,
                  "--format", "json", stdin=json.dumps({"value": value}))
+
+
+def environment_values(op, target):
+    """{KEY: value} for a target: the shared Environment, then the target's own on top."""
+    shared_id = op.find(SHARED)
+    if shared_id is None:
+        raise OnePasswordError(
+            f"no 1Password Environment named '{SHARED}' in {op.environ['OP_ACCOUNT']}; "
+            "create it, or fill it from the current files with `make env-import APPLY=1`")
+    values = op.secrets(shared_id)
+    own = op.find(environment_name(target))
+    if own:
+        values.update(op.secrets(own))
+    return values
+
+
+def workstation_values():
+    """What a command on this computer would find in a .env: CENTCOM plus CENTCOM local.
+
+    Raises OnePasswordError when 1Password cannot be read."""
+    return environment_values(OnePassword(), "local")

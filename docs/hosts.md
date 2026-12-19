@@ -6,7 +6,7 @@ How the hosts are laid out, how to provision or replace one, and the single-host
 
 `compose.single.yml` is the stack for a single host (see
 [Single-host installation](#single-host-installation)). For the
-split deployment, use the same repository, private `.env`, and `centcom`
+split deployment, use the same repository, a private `.env` per host (generated from 1Password), and `centcom`
 project name on each host. Create a host-specific `compose.yaml` symlink. Keep no
 `docker-compose.yml` beside it, or `docker compose` warns about multiple config files:
 Each host file extends the shared service definitions under `services/`.
@@ -21,7 +21,7 @@ For example, on northcom run `ln -s docker-compose.northcom.yml compose.yaml`
 from the repository root; use each host's matching target on the other hosts.
 Leave `COMPOSE_FILE` unset. Set `TAILSCALE_IP_NORTHCOM`,
 `TAILSCALE_IP_SOUTHCOM`, and `TAILSCALE_IP_EASTCOM` to the respective hosts'
-Tailscale IPv4 addresses in the shared `.env`.
+Tailscale IPv4 addresses (`make sync-tailscale-ips` keeps them current).
 Northcom's Caddy uses southcom's app ports; southcom's standby Caddy uses the
 local app containers and eastcom's Pi-hole. Both serve the same hostnames
 using separate certificate storage. These app ports are reachable directly
@@ -55,15 +55,19 @@ Before running it:
    matter; the script sets it.
 3. When replacing a host, delete the old machine in the Tailscale admin
    console first, or the new one registers as `<name>-1`.
-4. Optional: a reusable auth key tagged `tag:centcom` as `TS_AUTHKEY` in `.env`
-   skips the browser login. `LAN_SUBNET` overrides the advertised subnet
-   (default `192.168.4.0/22`).
+4. Optional: a reusable auth key tagged `tag:centcom` as `TS_AUTHKEY` skips the
+   browser login, and `LAN_SUBNET` overrides the advertised subnet (default
+   `192.168.4.0/22`). Set them in the `CENTCOM local` 1Password Environment
+   (`make env-set KEY=TS_AUTHKEY HOST=local`); they are used once and `TS_AUTHKEY`
+   is removed from the Pi afterwards. A host with settings of its own gets a
+   `CENTCOM <name>` Environment ([Environment and secrets](environment.md)).
 5. The Pi must be able to clone and fetch this repository, as the other hosts do.
 
 Then run `make new-host HOST=eastcom` (add `ADDR=raspberrypi.local` while the Pi
 still has its default name, and `SSH_USER=<login>` if it differs from yours). It:
 
-- clones the repo to `~/centcom` and copies your `.env` (mode 600);
+- clones the repo to `~/centcom` and writes its `.env` (mode 600) from the 1Password
+  Environments, so `make new-host` needs `op` signed in;
 - runs `scripts/provision-host.sh` on the Pi, which sets the hostname, selects
   the `compose.yaml` symlink, installs Docker and Tailscale, joins the tailnet as
   `tag:centcom` with the exit node and subnet route, records the node's Tailscale
@@ -74,12 +78,13 @@ still has its default name, and `SSH_USER=<login>` if it differs from yours). It
   proves that log2ram and the `@reboot` recovery job work.
 
 Each step is idempotent, so a failed run can simply be repeated. If the new
-Tailscale IP differs from `.env`, the script updates your local `.env` and the
-other hosts' `.env` files, and tells you to run `make deploy` so Caddy and
+Tailscale IP differs from the one in 1Password, the script updates it there and in
+the hosts' `.env` files, redeploys, and tells you to run `make deploy` so Caddy and
 `pihole-sync` pick it up. Anything configured by IP outside the repo (Tailscale
 DNS nameservers, client DNS, the Beszel hub's system entry) stays manual. To run
-the on-Pi half alone, use `make provision HOST=<name> [REBOOT=1]` after copying
-`.env` and cloning the repo yourself.
+the on-Pi half alone, use `make provision HOST=<name> [REBOOT=1]` after cloning the
+repo and writing its `.env` yourself (`python3 scripts/env-sync.py render <name> --bootstrap`
+prints it).
 
 To advertise the same subnet and an exit node from each Pi, run
 `sh scripts/configure-routing.sh 192.168.4.0/22` on each host and approve both
