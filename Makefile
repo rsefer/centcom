@@ -2,13 +2,10 @@
 
 ENV_SYNC_HOSTS := all
 
-.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill restore-host test dashboard-test dashboard-build
+.PHONY: diagram new-host provision policy-diff policy-check policy-apply help harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill restore-host test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
-
-setup: ## Install Docker and cron jobs on the host (run on the Pi)
-	./scripts/setup.sh
 
 new-host: ## Provision a fresh Pi as a centcom host over SSH: make new-host HOST=eastcom [ADDR=raspberrypi.local] [SSH_USER=pi]
 	SSH_USER="$(SSH_USER)" ./scripts/new-host.sh "$(HOST)" $(ADDR)

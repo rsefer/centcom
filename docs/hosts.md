@@ -30,7 +30,7 @@ service DNS records at northcom after verifying the split.
 Container stdout/stderr
 logs rotate at 10 MiB and keep three files; Caddy access logs also rotate.
 
-With a `compose.yaml` symlink, backups append the host's short hostname to
+Backups append the host's short hostname to
 the shared `BACKUP_S3_PREFIX` (default `centcom`), producing paths such as
 `centcom/northcom`, `centcom/southcom`, and `centcom/eastcom`. Each host backs up only services in
 its Compose selection. The existing S3 policy must allow both prefixes. Install cron only after the
@@ -91,7 +91,7 @@ To advertise the same subnet and an exit node from each Pi, run
 devices' routes and exit nodes in the Tailscale admin console. Subnet routers
 can provide failover; clients select exit nodes separately.
 
-For manual control, `./scripts/setup.sh --bootstrap-only` installs only Docker and
+For manual control, `./scripts/setup.sh` installs only Docker and
 Tailscale on a fresh Pi, without deploying services, configuring subnet routes or
 adding the cron jobs. Run it as the intended login user (not root).
 

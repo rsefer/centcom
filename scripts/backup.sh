@@ -305,16 +305,14 @@ fi
 # Sync the new backup to S3 using the stack's existing AWS credentials.
 if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-centcom}"
-	if [ -L "$ROOT_DIR/compose.yaml" ]; then
-		host="$(hostname -s)"
-		case "$host" in
-			''|*[!a-zA-Z0-9._-]*)
-				echo "Invalid hostname for host-specific backup prefix" >&2
-				exit 1
-				;;
-		esac
-		BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX%/}/$host"
-	fi
+	host="$(hostname -s)"
+	case "$host" in
+		''|*[!a-zA-Z0-9._-]*)
+			echo "Invalid hostname for the backup prefix" >&2
+			exit 1
+			;;
+	esac
+	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX%/}/$host"
 	echo "Syncing to s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/$TIMESTAMP/"
 	if ! docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
 		-v "$BACKUP_DIR":/backup:ro amazon/aws-cli:2.27.49 \

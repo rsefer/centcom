@@ -52,23 +52,24 @@ class Helpers(unittest.TestCase):
             ["20261101-031500", "vaultwarden", ".drill-x", "20261201-031500"]), "20261201-031500")
         self.assertIsNone(drill.latest_timestamp(["vaultwarden"]))
 
-    def test_s3_prefix_gets_the_host_only_with_a_compose_symlink(self):
-        self.assertEqual(drill.s3_prefix({}, "southcom", True), "centcom/southcom")
-        self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b/"}, "southcom", True), "b/southcom")
-        self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b"}, "southcom", False), "b")
+    def test_s3_prefix_always_ends_with_the_host(self):
+        self.assertEqual(drill.s3_prefix({}, "southcom"), "centcom/southcom")
+        self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b/"}, "southcom"), "b/southcom")
+        self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b"}, "southcom"), "b/southcom")
 
     def test_s3_listing_keeps_only_timestamps_and_download_takes_a_chosen_one(self):
         listing = completed(stdout="                           PRE 20261101-031500/\n"
                                    "                           PRE vaultwarden/\n"
                                    "                           PRE 20261201-031500/\n")
         env = {"BACKUP_S3_BUCKET": "b"}
-        with mock.patch.object(drill, "docker", return_value=listing) as docker:
-            self.assertEqual(drill.list_s3_stamps(env, False), ["20261101-031500", "20261201-031500"])
-            self.assertEqual(drill.download_from_s3(env, False, "/x"), "20261201-031500")
-            self.assertEqual(drill.download_from_s3(env, False, "/x", "20261101-031500"), "20261101-031500")
-        self.assertIn("s3://b/centcom/20261101-031500/", docker.call_args.args)
+        with mock.patch.object(drill, "docker", return_value=listing) as docker, \
+             mock.patch.object(drill.socket, "gethostname", return_value="southcom"):
+            self.assertEqual(drill.list_s3_stamps(env), ["20261101-031500", "20261201-031500"])
+            self.assertEqual(drill.download_from_s3(env, "/x"), "20261201-031500")
+            self.assertEqual(drill.download_from_s3(env, "/x", "20261101-031500"), "20261101-031500")
+        self.assertIn("s3://b/centcom/southcom/20261101-031500/", docker.call_args.args)
         with self.assertRaises(RuntimeError):
-            drill.list_s3_stamps({}, False)
+            drill.list_s3_stamps({})
 
     def test_age_backup_must_be_a_nonempty_age_file(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -252,7 +253,7 @@ class Main(unittest.TestCase):
             root = Path(temp)
             seen = {}
 
-            def fake_download(env, host_specific, destination):
+            def fake_download(env, destination):
                 seen["dir"] = Path(destination)
                 return "20261205-031500"
 
@@ -282,7 +283,7 @@ class S3(unittest.TestCase):
 
         with mock.patch.object(drill, "docker", side_effect=fake), \
              mock.patch.object(drill.socket, "gethostname", return_value="southcom.local"):
-            stamp = drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, True, "/scratch/x")
+            stamp = drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, "/scratch/x")
         self.assertEqual(stamp, "20261203-031500")
         self.assertIn("s3://bkt/centcom/southcom/", calls[0])
         self.assertIn("s3://bkt/centcom/southcom/20261203-031500/", calls[1])
@@ -290,12 +291,12 @@ class S3(unittest.TestCase):
     def test_listing_failure_and_empty_bucket_raise(self):
         with mock.patch.object(drill, "docker", return_value=completed(1, stderr="denied")):
             with self.assertRaisesRegex(RuntimeError, "could not list"):
-                drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, False, "/x")
+                drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, "/x")
         with mock.patch.object(drill, "docker", return_value=completed(0, stdout="")):
             with self.assertRaisesRegex(RuntimeError, "no timestamped backups"):
-                drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, False, "/x")
+                drill.download_from_s3({"BACKUP_S3_BUCKET": "bkt"}, "/x")
         with self.assertRaisesRegex(RuntimeError, "BACKUP_S3_BUCKET"):
-            drill.download_from_s3({}, False, "/x")
+            drill.download_from_s3({}, "/x")
 
 
 if __name__ == "__main__":

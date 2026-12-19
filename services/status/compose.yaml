@@ -17,7 +17,7 @@ services:
     env_file:
       - ../caddy/generated/status.env
     ports:
-      - "${TAILSCALE_IP_NORTHCOM:-${TAILSCALE_IP:?Set TAILSCALE_IP or TAILSCALE_IP_NORTHCOM}}:18086:8080"
+      - "${TAILSCALE_IP_NORTHCOM:?Set TAILSCALE_IP_NORTHCOM}:18086:8080"
     volumes:
       - ../../scripts/status-agent.py:/app/status-agent.py:ro
       - ../../scripts/check-services.py:/app/check-services.py:ro

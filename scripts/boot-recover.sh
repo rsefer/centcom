@@ -34,8 +34,7 @@ wait_for_tailscale() {
 
 	while true; do
 		if tailscale_ip="$(tailscale ip -4 2>/dev/null)" && [ -n "$tailscale_ip" ]; then
-			export TAILSCALE_IP="$tailscale_ip"
-			echo "Tailscale is ready at $TAILSCALE_IP"
+			echo "Tailscale is ready at $tailscale_ip"
 			return 0
 		fi
 

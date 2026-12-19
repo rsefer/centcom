@@ -119,8 +119,7 @@ def main():
     primary = registry.host_ip(config, values, config["proxy"]["primary"])
     standby = registry.host_ip(config, values, config["proxy"]["standby"])
     if not domain or not primary:
-        print(f"Set VPN_DOMAIN and {registry.ip_var(config['proxy']['primary'])} "
-              "(or TAILSCALE_IP) in .env", file=sys.stderr)
+        print(f"Set VPN_DOMAIN and {registry.ip_var(config['proxy']['primary'])} in .env", file=sys.stderr)
         return 1
     failed = False
     resolved_proxies = []

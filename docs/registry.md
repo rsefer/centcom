@@ -37,8 +37,7 @@ All output below is gitignored and generated during deployment. Run
   `services` when it differs from the container name (for example `freshrss`).
 - `services/caddy/generated/status.env` supplies DNS resolver addresses from
   Pi-hole placement order and proxy addresses from `proxy.primary`/`standby`.
-  Resolver hosts need not be the proxy hosts. `TAILSCALE_IP` remains a legacy
-  fallback for the primary proxy's named address.
+  Resolver hosts need not be the proxy hosts.
 - `services/caddy/generated/pihole-sync.env` supplies Pi-hole sync URLs and
   password-variable references from the same placements and published ports.
   Generated files contain references, not resolved private addresses or passwords.

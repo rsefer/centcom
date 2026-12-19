@@ -143,9 +143,7 @@ chmod 600 "$dest/$name"
 
 if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-centcom}"
-	if [ -L "$ROOT_DIR/compose.yaml" ]; then
-		BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX%/}/$host"
-	fi
+	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX%/}/$host"
 	echo "Uploading to s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/vaultwarden/$name"
 	docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
 		-v "$dest":/backup:ro amazon/aws-cli:2.27.49 \

@@ -68,7 +68,7 @@ if [ "$STAGE2" = false ]; then
   echo "==> Packages, Docker and Tailscale"
   sudo apt-get update
   sudo apt-get install -y git python3 curl ca-certificates
-  ./scripts/setup.sh --bootstrap-only
+  ./scripts/setup.sh
 
   # The new docker group membership only applies to new sessions.
   if ! docker info > /dev/null 2>&1; then
