@@ -41,7 +41,7 @@ check-hosts: ## Report drift between hosts (read-only): make check-hosts [HOST=h
 check-images: ## Report images behind their registry tag or upstream release (read-only): make check-images [HOST=host]
 	python3 scripts/check-images.py "$(or $(HOST),all)"
 
-sync-tailscale-ips: ## Update TAILSCALE_IP_* in every host's .env from tailscale (dry run unless APPLY=1)
+sync-tailscale-ips: ## Update TAILSCALE_IP_* in 1Password and every .env from tailscale (dry run unless APPLY=1)
 	python3 scripts/sync-tailscale-ips.py $(if $(APPLY),--apply)
 
 env-set: ## Set one .env entry in 1Password and sync it, warning when it replaces one: make env-set KEY=NAME HOST=all|local|<host>[,<host>] [VALUE=x] [DRY_RUN=1] [DIRECT=1]

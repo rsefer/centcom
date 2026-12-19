@@ -47,16 +47,15 @@ class SyncTests(Hosts, FakeOp):
         self.assertEqual(code, 0)
         self.assertIn("Nothing to change", out)
 
-    def test_dry_run_and_tailscale_ips_are_left_alone(self):
+    def test_dry_run_writes_nothing_and_tailscale_ips_sync_like_any_key(self):
         self.set_environment("CENTCOM", {"K": "v", "TAILSCALE_IP_SOUTHCOM": "9.9.9.9"})
         (self.root / "southcom" / "centcom" / ".env").write_text("TAILSCALE_IP_SOUTHCOM=1.1.1.1\n")
         code, out, _ = self.sync("--host", "southcom", "--dry-run")
         self.assertEqual(code, 0)
         self.assertIn("Dry run: 1 of 1 would change", out)
-        self.assertIn("ignored (not a plain KEY or managed elsewhere): TAILSCALE_IP_SOUTHCOM", out)
         self.assertEqual(self.env("southcom"), "TAILSCALE_IP_SOUTHCOM=1.1.1.1\n")
         self.assertEqual(self.sync("--host", "southcom")[0], 0)
-        self.assertEqual(self.env("southcom"), "TAILSCALE_IP_SOUTHCOM=1.1.1.1\nK=v\n")
+        self.assertEqual(self.env("southcom"), "TAILSCALE_IP_SOUTHCOM=9.9.9.9\nK=v\n")
 
     def test_missing_shared_environment_points_at_the_import(self):
         code, _, err = self.sync("--host", "all")
@@ -80,14 +79,17 @@ class SyncTests(Hosts, FakeOp):
         self.assertIn("2 Environments are named 'CENTCOM'", err)
 
 
+IPS = "".join(f"TAILSCALE_IP_{n.upper()}=100.1.1.{i}\n" for i, n in enumerate(HOSTS, 1))
+
+
 class ImportTests(Hosts, FakeOp):
     def setUp(self):
         super().setUp()
         for name in HOSTS:
             (self.root / name / "centcom" / ".env").write_text(
-                f"SAME=1\nTAILSCALE_IP_{name.upper()}=100.1.1.1\nDIFF={name}\nBLANK=\n")
+                f"SAME=1\n{IPS}DIFF={name}\nBLANK=\n")
         (self.root / "southcom" / "centcom" / ".env").write_text(
-            "SAME=1\nDIFF=southcom\nBLANK=\nREPLICA=northcom.local\n")
+            f"SAME=1\n{IPS}DIFF=southcom\nBLANK=\nREPLICA=northcom.local\n")
         (self.local / ".env").write_text("SAME=1\nTS_OAUTH_CLIENT_ID=x\nDIFF=local\n")
 
     def run_import(self, *argv):
@@ -96,17 +98,19 @@ class ImportTests(Hosts, FakeOp):
     def test_dry_run_shows_the_split_without_values_and_writes_nothing(self):
         code, out, _ = self.run_import()
         self.assertEqual(code, 0)
-        self.assertIn("'CENTCOM': 2 keys: BLANK, SAME", out)
+        self.assertIn("'CENTCOM': 5 keys: BLANK, SAME, TAILSCALE_IP_EASTCOM, TAILSCALE_IP_NORTHCOM, "
+                      "TAILSCALE_IP_SOUTHCOM", out)
         self.assertIn("'CENTCOM southcom': 2 keys: DIFF, REPLICA", out)
         self.assertIn("'CENTCOM local': 2 keys: DIFF, TS_OAUTH_CLIENT_ID", out)
         self.assertIn("hosts hold different values for: DIFF", out)
         self.assertNotIn("northcom.local", out)
-        self.assertNotIn("TAILSCALE", out)
         self.assertEqual(self.op_state()["environments"], {})
 
     def test_apply_fills_the_environments_and_a_sync_afterwards_changes_nothing(self):
         self.assertEqual(self.run_import("--apply")[0], 0)
-        self.assertEqual(self.environment("CENTCOM"), {"SAME": "1", "BLANK": ""})
+        self.assertEqual(self.environment("CENTCOM"),
+                         {"SAME": "1", "BLANK": "", "TAILSCALE_IP_EASTCOM": "100.1.1.1",
+                          "TAILSCALE_IP_NORTHCOM": "100.1.1.2", "TAILSCALE_IP_SOUTHCOM": "100.1.1.3"})
         self.assertEqual(self.environment("CENTCOM southcom"),
                          {"DIFF": "southcom", "REPLICA": "northcom.local"})
         self.assertEqual(self.environment("CENTCOM northcom"), {"DIFF": "northcom"})
@@ -117,11 +121,11 @@ class ImportTests(Hosts, FakeOp):
         self.assertEqual(code, 0, out)
         self.assertIn("Nothing to change", out)
         self.assertEqual({n: self.env(n) for n in HOSTS}, before)
-        # local only gains the shared keys it did not have (BLANK), never loses its own
+        # local only gains the shared keys it did not have (BLANK, the IPs), never loses its own
         code, out, _ = self.run_script(env_sync.main, "sync", "--host", "local")
         self.assertIn("added: BLANK", out)
         self.assertEqual((self.local / ".env").read_text(),
-                         "SAME=1\nTS_OAUTH_CLIENT_ID=x\nDIFF=local\nBLANK=\n")
+                         "SAME=1\nTS_OAUTH_CLIENT_ID=x\nDIFF=local\nBLANK=\n" + IPS)
 
     def test_existing_1password_values_win_and_a_rerun_creates_nothing(self):
         self.set_environment("CENTCOM", {"SAME": "from-1password"})

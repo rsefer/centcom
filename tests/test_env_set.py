@@ -250,10 +250,6 @@ class OnePasswordTests(Hosts, FakeOp):
         self.assertIn("1Password:", err)
         self.assertEqual(self.env("northcom"), "HOST=northcom\n")
 
-    def test_tailscale_ips_are_not_1password_keys(self):
-        code, _, err = self.run_cmd("TAILSCALE_IP_SOUTHCOM", "--host", "all", "--value", "1.2.3.4")
-        self.assertIn("sync-tailscale-ips", str(code) + err)
-
 
 class UnsetTests(Hosts, FakeOp):
     def setUp(self):

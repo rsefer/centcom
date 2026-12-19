@@ -18,8 +18,6 @@ registry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(registry)
 
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
-# Written by `make sync-tailscale-ips` straight into each .env, so 1Password must not own them.
-UNMANAGED = re.compile(r"TAILSCALE_IP(_|$)")
 REMOTE_ENV = "~/centcom/.env"
 # Atomic replace on a host: stage next to .env, keep the old file outside the checkout.
 REMOTE_WRITE = ("set -e; cd ~/centcom; umask 077; trap 'rm -f .env.new' EXIT; "
@@ -31,6 +29,15 @@ REMOTE_WRITE = ("set -e; cd ~/centcom; umask 077; trap 'rm -f .env.new' EXIT; "
 # Environment, and the per-target ones named "<SHARED> <host>" (hosts and "local").
 OP_ACCOUNT = "my.1password.com"
 SHARED = "CENTCOM"
+
+
+def load_script(filename):
+    """Load another script in scripts/ as a module (their names have hyphens)."""
+    module_spec = importlib.util.spec_from_file_location(
+        filename.removesuffix(".py").replace("-", "_"), Path(__file__).resolve().parent / filename)
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
 
 
 def environment_name(target):
@@ -58,7 +65,7 @@ def resolve_targets(spec_text, known):
 
 def managed(key, value):
     """True when 1Password may write this key and value into a .env."""
-    return bool(KEY.match(key)) and not UNMANAGED.match(key) and not any(c in value for c in "\r\n\0")
+    return bool(KEY.match(key)) and not any(c in value for c in "\r\n\0")
 
 
 def parse(text):

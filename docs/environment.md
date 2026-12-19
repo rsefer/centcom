@@ -63,7 +63,6 @@ a host unreachable). `SKIP_ENV_SYNC=1 make deploy` skips it.
 - Writes are atomic and mode 600. The previous file is kept as `.env.bak` next to a local
   `.env` and as `~/.centcom-env.bak` on a host (outside the checkout, because a stray
   untracked file there fails the deploy's clean-tree check).
-- `TAILSCALE_IP_*` is skipped: `make sync-tailscale-ips` maintains it in the files.
 - Values are written raw, with no quoting: `docker run --env-file` and `backup.sh` read
   them literally. A value must be a single line. Docker Compose expands `$` in `.env`, as
   it always has.
@@ -71,6 +70,13 @@ a host unreachable). `SKIP_ENV_SYNC=1 make deploy` skips it.
 A change takes effect when containers are next recreated: `make deploy`. A key a commit
 newly requires is checked by the deploy preflight ([New `.env` keys](deploying.md#new-env-keys));
 add it with `env-set` first.
+
+## Tailscale addresses
+
+`TAILSCALE_IP_<HOST>` is in `CENTCOM` like any other key (every host needs every host's
+address). `make sync-tailscale-ips` reads `tailscale status`, updates those keys in
+`CENTCOM`, then runs the sync so the files follow (dry run unless `APPLY=1`; `make
+new-host` runs it for you). Do not edit the addresses by hand in 1Password or the files.
 
 ## First setup, or a new host
 

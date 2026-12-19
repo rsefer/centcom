@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Sync TAILSCALE_IP_<HOST> in every host's .env from `tailscale status`.
+"""Sync TAILSCALE_IP_<HOST> from `tailscale status` into 1Password and every .env.
 
-Dry run by default; pass --apply to write. Updates the local .env and
-~/centcom/.env on each host listed in services.toml. Missing host keys are
-appended. Pass
+Dry run by default; pass --apply to write. The addresses live in the shared CENTCOM
+1Password Environment (every host needs every host's address); this updates that
+Environment, then runs the env sync so the local .env and ~/centcom/.env on each host
+listed in services.toml follow. Missing host keys are added. Pass
 --deploy (implies --apply) to run `make deploy HOST=<h>` for changed hosts.
 
 Usage: scripts/sync-tailscale-ips.py [--apply] [--deploy] [--user rsefer]
@@ -20,6 +21,11 @@ ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("centcom_services", ROOT / "scripts" / "services.py")
 registry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(registry)
+if "envlib" not in sys.modules:
+    _spec = importlib.util.spec_from_file_location("envlib", ROOT / "scripts" / "envlib.py")
+    sys.modules["envlib"] = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(sys.modules["envlib"])
+envlib = sys.modules["envlib"]
 
 
 def tailscale_ips():
@@ -65,6 +71,32 @@ def ssh(user, host, cmd, stdin=None):
                           capture_output=True, text=True)
 
 
+def publish(wanted, apply):
+    """Set TAILSCALE_IP_<HOST> in the CENTCOM Environment (only reports unless `apply`).
+
+    Returns what differs, as "KEY: old -> new" strings."""
+    op = envlib.OnePassword()
+    identifier = op.find(envlib.SHARED)
+    if identifier is None and apply:
+        raise envlib.OnePasswordError(
+            f"no 1Password Environment named '{envlib.SHARED}'; run `make env-import APPLY=1` first")
+    current = op.secrets(identifier) if identifier else {}
+    changes = []
+    for host, ip in wanted.items():
+        key = registry.ip_var(host)
+        if current.get(key) != ip:
+            changes.append(f"{key}: {current.get(key) or '(missing)'} -> {ip}")
+            if apply:
+                op.set(identifier, key, ip, key in current)
+    return changes
+
+
+def sync_files(targets, user):
+    """Write the 1Password values into the files of `targets`; return the exit code."""
+    return envlib.load_script("env-sync.py").main(
+        ["sync", "--host", ",".join(targets), "--user", user])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
@@ -100,17 +132,18 @@ def main():
             continue
         print(f"{name}: " + "; ".join(changes))
         changed.append(name)
-        if args.apply:
-            if path:
-                path.write_text(new)
-            else:
-                r = ssh(args.user, name, "cat > ~/centcom/.env", stdin=new)
-                if r.returncode:
-                    print(f"{name}: WRITE FAILED {r.stderr.strip()}", file=sys.stderr)
-                    sys.exit(1)
+    try:
+        stale = publish(wanted, args.apply)
+        if stale:
+            print("1Password CENTCOM: " + "; ".join(stale))
+    except envlib.OnePasswordError as error:
+        print(f"1Password: {error}", file=sys.stderr)
+        sys.exit(1)
+    if args.apply and changed and sync_files(changed, args.user):
+        sys.exit(1)
 
     remote = [h for h in changed if h != "local"]
-    if not changed:
+    if not changed and not stale:
         print("Nothing to change.")
     elif not args.apply:
         print("Dry run. Re-run with --apply to write.")

@@ -21,7 +21,7 @@ import One-time (and safe to repeat): read each host's .env and the local one an
        goes to that target's own Environment, so a sync afterwards changes nothing.
        Existing 1Password values are never overwritten. Dry run unless --apply.
 
-TAILSCALE_IP* keys belong to `make sync-tailscale-ips` and are skipped by both.
+`make sync-tailscale-ips` keeps TAILSCALE_IP_<HOST> in the CENTCOM Environment current.
 OP_ACCOUNT picks the 1Password account (default: the one in envlib.py).
 """
 import argparse
@@ -90,12 +90,12 @@ def sync(args):
                 print(f"{target.name}: {key} {outcome}")
             else:
                 added.append(key)
-        extra = sorted(k for k in present if k not in values and not envlib.UNMANAGED.match(k))
+        extra = sorted(k for k in present if k not in values)
         parts = [f"{len(added)} added", f"{len(replaced)} replaced", f"{unchanged} unchanged"]
         print(f"{target.name}: " + ", ".join(parts)
               + (f"; added: {names(added)}" if added else ""))
         if skipped:
-            print(f"{target.name}: ignored (not a plain KEY or managed elsewhere): {names(skipped)}")
+            print(f"{target.name}: ignored (not a plain KEY or not a single line): {names(skipped)}")
         if extra:
             print(f"{target.name}: not in 1Password (left alone): {names(extra)}")
         plans.append((target, text, bool(added or replaced)))

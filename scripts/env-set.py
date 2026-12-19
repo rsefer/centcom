@@ -157,10 +157,7 @@ def unset(args, targets, keys):
 
 
 def load_sync():
-    module_spec = importlib.util.spec_from_file_location("env_sync", HERE / "env-sync.py")
-    module = importlib.util.module_from_spec(module_spec)
-    module_spec.loader.exec_module(module)
-    return module
+    return envlib.load_script("env-sync.py")
 
 
 def main(argv=None):
@@ -180,8 +177,6 @@ def main(argv=None):
     for key in keys:
         if not envlib.KEY.match(key):
             raise SystemExit(f"invalid key '{key}': use letters, digits and underscores")
-        if envlib.UNMANAGED.match(key) and not args.direct:
-            raise SystemExit(f"{key} is maintained by `make sync-tailscale-ips`, not 1Password")
     targets = envlib.resolve_targets(args.host, envlib.hosts())
     if args.unset:
         return unset(args, targets, keys)
