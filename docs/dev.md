@@ -25,9 +25,10 @@ cut off from everything else here:
 - Only admins on the tailnet can reach port 18092, and not the other hosts
   ([policy](networking.md)). Login is by key only.
 
-`make reload` installs the firewall (a systemd unit that reapplies it at boot and when
-Docker restarts) before it starts the stack, and stops if that fails, so `dev` never
-runs unfiltered. `tests/test_dev_service.py` fails if any of this is weakened.
+The firewall is a systemd unit that reapplies the rules at boot and when Docker restarts.
+You install it once by hand (it needs sudo, which a deploy does not have). `make reload`
+then checks it before it starts the stack and stops if it is missing or was installed from
+older rules, so a deploy never starts `dev` unfiltered. `tests/test_dev_service.py` fails if any of this is weakened.
 
 What `dev` can still do: read and write its own volume, use your Claude login and GitHub
 token (below) and reach the internet. Give it only credentials you could lose.
@@ -40,9 +41,12 @@ token (below) and reach the internet. Give it only credentials you could lose.
    limited to the repositories it needs (contents read/write; leave `main` protected so it
    can only push branches). Limits and the CLI version are in `.env.sample`.
 2. `make policy-apply` to open port 18092 to admins.
-3. `make deploy HOST=eastcom`. The first run builds the image, which takes several
+3. Install the firewall once, on the host that runs `dev` (it asks for the sudo password):
+   `ssh -t eastcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Run it again if
+   a later deploy says the rules changed.
+4. `make deploy HOST=eastcom`. The first run builds the image, which takes several
    minutes on a Pi.
-4. Add this to `~/.ssh/config` on your laptop (use the host's Tailscale name or IP):
+5. Add this to `~/.ssh/config` on your laptop (use the host's Tailscale name or IP):
 
    ```
    Host dev
@@ -66,9 +70,9 @@ token (below) and reach the internet. Give it only credentials you could lose.
 
    `ssh devt` attaches to a tmux session that survives disconnects; `dev` is a plain
    shell and is the one to use for `scp`, `rsync` and port forwarding (`ssh -L 3000:localhost:3000 dev`).
-5. Run `claude` once and sign in with your subscription: it prints a URL to open on
+6. Run `claude` once and sign in with your subscription: it prints a URL to open on
    your laptop and asks for the code back. The login stays in `dev_home`.
-6. Git access: `DEV_GH_TOKEN` makes `gh` and git over HTTPS work immediately. For SSH
+7. Git access: `DEV_GH_TOKEN` makes `gh` and git over HTTPS work immediately. For SSH
    instead, run `ssh-keygen -t ed25519` in `dev` and add the public key as a deploy
    key on each repository.
 
@@ -90,8 +94,9 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
   `services/dev/Dockerfile` and redeploy. Running containers inside `dev` is not supported.
 - **Logs.** `docker compose logs dev` shows sshd logins. `docker exec -it dev bash` gets a
   shell from the host if SSH is broken.
-- **Firewall.** `scripts/dev-firewall.sh status` shows the rules; `remove` takes them off
-  (the next reload puts them back).
+- **Firewall.** `scripts/dev-firewall.sh status` shows the rules and `check` says whether deploys
+  will accept them; `remove` takes them off, and the next deploy refuses to start `dev` until
+  they are installed again.
 
 ## Moving it to another host
 
@@ -101,7 +106,7 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
 2. To keep the login, clones and host key, stop `dev` on the old host and copy the volume:
    `docker run --rm -v centcom_dev_home:/v alpine tar -C /v -c . | ssh <new> 'docker run --rm -i -v centcom_dev_home:/v alpine tar -C /v -x'`.
    Skipping this starts clean: sign in again and re-clone.
-3. `make deploy HOST=<new>` (it installs the firewall there), then point `HostName` in
+3. Install the firewall there as above, then `make deploy HOST=<new>`, then point `HostName` in
    your SSH config at the new host. Remove `dev` and its volume from the old host.
 
 The image builds for amd64 and arm64, so any host works.

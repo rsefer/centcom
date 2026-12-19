@@ -90,15 +90,15 @@ class ReloadTests(unittest.TestCase):
         self.assertIn("gym.{$VPN_DOMAIN}", routes)
         self.assertNotIn("gym-mcp", routes)
 
-    def test_installs_the_dev_firewall_before_building_or_starting_anything(self):
+    def test_checks_the_dev_firewall_before_building_or_starting_anything(self):
         self.env["TEST_SERVICES"] = "caddy\ndev"
         # A stand-in that logs to the same file, so the order is visible.
         (self.root / "scripts/dev-firewall.sh").write_text('echo "firewall $*" >> "$TEST_LOG"\n')
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = self.log.read_text().splitlines()
-        self.assertLess(commands.index("firewall install"), commands.index("compose build"))
-        self.assertLess(commands.index("firewall install"),
+        self.assertLess(commands.index("firewall check"), commands.index("compose build"))
+        self.assertLess(commands.index("firewall check"),
                         commands.index("compose up -d --remove-orphans"))
 
     def test_a_failed_dev_firewall_stops_the_reload_before_dev_can_start(self):
@@ -114,7 +114,7 @@ class ReloadTests(unittest.TestCase):
         (self.root / "scripts/dev-firewall.sh").write_text('echo "firewall $*" >> "$TEST_LOG"\n')
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("firewall install", self.log.read_text().splitlines())
+        self.assertNotIn("firewall check", self.log.read_text().splitlines())
 
     def test_waits_for_executor_to_be_healthy_before_finishing(self):
         self.env["TEST_SERVICES"] = "caddy\nexecutor"

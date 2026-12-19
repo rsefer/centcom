@@ -96,11 +96,21 @@ class DevIsolationTests(unittest.TestCase):
         self.assertRegex(FIREWALL, r'-A "\$INPUT_CHAIN" -j DROP')
         self.assertRegex(FIREWALL, r'-A "\$FORWARD_CHAIN" -j RETURN')
 
-    def test_reload_installs_the_firewall_before_starting_the_stack(self):
-        install = RELOAD.index("scripts/dev-firewall.sh install")
+    def test_the_firewall_unit_stops_without_waiting_on_itself(self):
+        # `remove` runs `systemctl disable --now` on the unit; as its ExecStop it would wait
+        # for the stop job it is part of, until systemd killed it and left the unit failed.
+        self.assertRegex(FIREWALL, r"(?m)^ExecStop=/bin/sh \$SCRIPT unapply$")
+        self.assertRegex(FIREWALL, r"(?m)^\tunapply\) remove ;;$")
+
+    def test_deploys_check_the_firewall_but_never_need_sudo(self):
+        self.assertIn("scripts/dev-firewall.sh check", RELOAD)
+        self.assertNotIn("dev-firewall.sh install", RELOAD)
+
+    def test_reload_checks_the_firewall_before_starting_the_stack(self):
+        install = RELOAD.index("scripts/dev-firewall.sh check")
         self.assertLess(install, RELOAD.index("docker compose build"))
         self.assertLess(install, RELOAD.index("docker compose up -d"))
-        self.assertIn("set -eu", RELOAD)  # a failed install must stop the reload
+        self.assertIn("set -eu", RELOAD)  # a failed check must stop the reload
 
     def test_the_cli_version_is_pinned(self):
         self.assertRegex(COMPOSE, r"DEV_CLAUDE_CODE_VERSION:-\d+\.\d+\.\d+")
