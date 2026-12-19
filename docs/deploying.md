@@ -80,6 +80,9 @@ one is missing. A blank value satisfies it for optional settings. Keys the host
 already lacked before this commit, and commented-out samples, are not checked.
 `SKIP_ENV_CHECK=1 make deploy` bypasses the check.
 
+Add a key to the hosts with `make env-set KEY=<name> HOST=all`; see
+[Environment and secrets](environment.md).
+
 When a commit renames a key, add the new name to every host first and keep the
 old one until the deploy is verified. Rolling back runs the older code, which
 still reads the old name.
