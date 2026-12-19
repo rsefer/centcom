@@ -29,6 +29,24 @@ REMOTE_WRITE = ("set -e; cd ~/centcom; umask 077; trap 'rm -f .env.new' EXIT; "
 # Environment, and the per-target ones named "<SHARED> <host>" (hosts and "local").
 OP_ACCOUNT = "my.1password.com"
 SHARED = "CENTCOM"
+# macOS Keychain item holding the read-only service account token (docs/environment.md);
+# CENTCOM_OP_TOKEN_SERVICE overrides the name, and an empty value turns the lookup off.
+TOKEN_SERVICE = "centcom-op-service-account"
+
+
+def service_account_token():
+    """The service account token: $OP_SERVICE_ACCOUNT_TOKEN, else the Keychain item, else None."""
+    if os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
+        return os.environ["OP_SERVICE_ACCOUNT_TOKEN"]
+    service = os.environ.get("CENTCOM_OP_TOKEN_SERVICE", TOKEN_SERVICE)
+    if not service or sys.platform != "darwin":
+        return None
+    try:
+        found = subprocess.run(["security", "find-generic-password", "-s", service, "-w"],
+                               capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return found.stdout.strip() or None if found.returncode == 0 else None
 
 
 def load_script(filename):
@@ -186,10 +204,18 @@ class OnePassword:
     biometric prompt). With `patience` seconds and an `ask` function, a call that takes
     longer asks once what to do: ask(patience) returns "wait" (keep going, and never ask
     again), "skip" (raises OnePasswordSkipped) or anything else (raises OnePasswordError).
+
+    `read_only` callers sign in with the read-only service account token when there is one,
+    so no approval is needed. Writers never use it (it cannot write): they go through the
+    desktop app.
     """
 
-    def __init__(self, patience=None, ask=None):
+    def __init__(self, patience=None, ask=None, read_only=False):
         self.environ = dict(os.environ)
+        self.environ.pop("OP_SERVICE_ACCOUNT_TOKEN", None)
+        token = service_account_token() if read_only else None
+        if token:
+            self.environ["OP_SERVICE_ACCOUNT_TOKEN"] = token
         self.environ.setdefault("OP_ACCOUNT", OP_ACCOUNT)
         self._ids = None
         self.patience, self.ask = patience, ask
@@ -271,4 +297,4 @@ def workstation_values():
     """What a command on this computer would find in a .env: CENTCOM plus CENTCOM local.
 
     Raises OnePasswordError when 1Password cannot be read."""
-    return environment_values(OnePassword(), "local")
+    return environment_values(OnePassword(read_only=True), "local")
