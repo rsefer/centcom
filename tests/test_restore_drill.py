@@ -155,11 +155,33 @@ class CheckBackup(unittest.TestCase):
                 self.assertIn("unreadable checker output", drill.check_backup(temp)[0][0][2][0])
 
 
+class PublishStatus(unittest.TestCase):
+    RECORD = {"time": "2026-12-01T05:00:40Z", "ok": False, "ok_time": "2026-11-01T05:00:10Z",
+              "failures": ["secret detail"], "backup": "20261201-031500"}
+
+    def test_only_the_summary_goes_into_the_status_volume(self):
+        with mock.patch.object(drill, "docker", return_value=completed()) as docker:
+            drill.publish_status(self.RECORD)
+        args = docker.call_args
+        self.assertIn("centcom_status_data:/status", args.args)
+        self.assertEqual(json.loads(args.kwargs["input"]), {
+            "time": "2026-12-01T05:00:40Z", "ok": False, "ok_time": "2026-11-01T05:00:10Z"})
+
+    def test_a_failed_publish_warns_and_does_not_raise(self):
+        with mock.patch.object(drill, "docker", return_value=completed(1, stderr="no docker")), \
+             mock.patch("sys.stderr") as stderr:
+            drill.publish_status(self.RECORD)
+        self.assertIn("no docker", "".join(c.args[0] for c in stderr.write.call_args_list))
+        with mock.patch.object(drill, "docker", side_effect=OSError("missing")):
+            drill.publish_status(self.RECORD)
+
+
 class Main(unittest.TestCase):
     def run_main(self, root, argv, env=None, checks=None):
         env = dict({"BACKUP_ROOT": str(root)}, **(env or {}))
         with mock.patch.dict(os.environ, {"BACKUP_ROOT": str(root), "BACKUP_S3_BUCKET": env.get("BACKUP_S3_BUCKET", "")}), \
              mock.patch.object(drill, "check_backup", side_effect=checks), \
+             mock.patch.object(drill, "publish_status") as publish, \
              mock.patch.object(drill.socket, "gethostname", return_value="southcom.local"):
             alerts = mock.Mock()
             alerts.settings.return_value = env
@@ -167,6 +189,7 @@ class Main(unittest.TestCase):
                  mock.patch.object(drill.importlib.util, "module_from_spec", return_value=alerts):
                 spec_from.return_value = mock.Mock()
                 code = drill.main(argv)
+        self.publish = publish
         return code, alerts
 
     def make_backup(self, root, name="20261201-031500"):
@@ -185,6 +208,8 @@ class Main(unittest.TestCase):
         self.assertEqual(marker["backup"], "20261201-031500")
         self.assertTrue(marker["ok_time"])
         alerts.send_email.assert_not_called()
+        self.publish.assert_called_once()
+        self.assertEqual(self.publish.call_args.args[0]["ok_time"], marker["ok_time"])
 
     def test_failure_emails_and_keeps_the_previous_pass_time(self):
         with tempfile.TemporaryDirectory() as temp:

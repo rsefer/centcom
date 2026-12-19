@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { backupStatus } from './backup-status.js';
+import { diskStatus } from './disk-status.js';
+import { drillStatus } from './drill-status.js';
 import { dnsSummary } from './dns-status.js';
 import { selfHealStatus } from './selfheal-status.js';
 import { serviceDot } from './service-dot.js';
@@ -133,6 +135,8 @@ function useApplicationStatus() {
 
 function StatusCard({ host, data, error }) {
 	const backup = backupStatus(data?.backup);
+	const drill = drillStatus(data?.drill);
+	const disk = diskStatus(data?.disk);
 	const selfheal = selfHealStatus(data?.selfheal);
 
 	return (
@@ -149,6 +153,18 @@ function StatusCard({ host, data, error }) {
 						<Text size="2">Last backup: {backup.detail}</Text>
 						<Badge color={backup.state === 'overdue' ? 'red' : backup.state === 'current' ? 'green' : 'amber'}>
 							{backup.state === 'overdue' ? 'Overdue (>48h)' : backup.state === 'current' ? 'Current' : 'Unknown'}
+						</Badge>
+					</Flex>
+					<Flex align="center" gap="2" wrap="wrap">
+						<Text size="2">Restore drill: {drill.detail}</Text>
+						<Badge color={drill.state === 'current' ? 'green' : drill.state === 'unknown' ? 'amber' : 'red'}>
+							{drill.state === 'current' ? 'Passing' : drill.state === 'overdue' ? 'Overdue (>45d)' : drill.state === 'failed' ? 'Failed' : 'Unknown'}
+						</Badge>
+					</Flex>
+					<Flex align="center" gap="2" wrap="wrap">
+						<Text size="2">Disk: {disk.detail}</Text>
+						<Badge color={disk.state === 'high' ? 'red' : disk.state === 'ok' ? 'green' : 'amber'}>
+							{disk.state === 'high' ? 'Nearly full' : disk.state === 'ok' ? 'OK' : 'Unknown'}
 						</Badge>
 					</Flex>
 					<Flex align="center" gap="2" wrap="wrap">

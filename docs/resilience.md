@@ -104,6 +104,7 @@ them, nothing is sent and nothing fails.
 | Self-heal gave up | `alert-watch.py`, on each host | The newest self-heal event is "reboot suppressed" (the dashboard's "Needs attention") |
 | Standby proxy failing | `alert-watch.py`, on the probe host | `check-proxy.sh` against the standby proxy's Tailscale IP fails for 15 minutes, so failover to it would not work |
 | Standby proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the standby serves has under 14 days left (Caddy should renew at 30) |
+| Primary proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the primary serves has under 14 days left, so Caddy's renewal has been failing for about two weeks. An unreachable or broken primary is reported as a host or application down instead |
 | Restore drill failed | `restore-drill.py`, on the host | Immediately, with each failing archive; see [Restore drill](backups.md#restore-drill) |
 | Disk nearly full | `alert-watch.py`, on each host | A filesystem holding `/`, `/var/lib/docker` or `~/centcom-backups` is at 85% or more for 15 minutes; it clears below 80% |
 | Restore drill overdue | `alert-watch.py`, on each host | No passing drill in `~/centcom-backups/.last-drill` for 45 days |

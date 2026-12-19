@@ -33,6 +33,31 @@ class StatusAgentTests(unittest.TestCase):
                 marker.write_text('{"last_success": 42, "offsite": true}')
                 self.assertIn("error", agent.backup_status())
 
+    def test_drill_marker_reports_the_last_run_and_last_pass(self):
+        with tempfile.TemporaryDirectory() as temp:
+            marker = Path(temp) / "last-drill.json"
+            with mock.patch.object(agent, "DRILL_MARKER", marker):
+                self.assertEqual(agent.drill_status(), {"ok": None})
+                marker.write_text(json.dumps({"time": "2026-12-01T05:00:40Z", "ok": False,
+                                              "ok_time": "2026-11-01T05:00:10Z", "extra": 1}))
+                self.assertEqual(agent.drill_status(), {
+                    "ok": False, "time": "2026-12-01T05:00:40Z", "ok_time": "2026-11-01T05:00:10Z"})
+                marker.write_text(json.dumps({"time": "2026-12-01T05:00:40Z", "ok": False, "ok_time": None}))
+                self.assertIsNone(agent.drill_status()["ok_time"])
+                for bad in ("invalid", '{"ok": "yes"}', '{"ok": true, "ok_time": "not a time"}',
+                            '{"ok": true, "ok_time": 5}'):
+                    marker.write_text(bad)
+                    self.assertIn("error", agent.drill_status(), bad)
+
+    def test_disk_status_reports_use_of_the_filesystem_and_failures(self):
+        usage = (100_000, 85_000, 15_000)
+        with mock.patch.object(agent.shutil, "disk_usage", return_value=usage) as measure:
+            self.assertEqual(agent.disk_status(), {
+                "percent": 85.0, "free_bytes": 15_000, "total_bytes": 100_000})
+        measure.assert_called_once_with(agent.SELFHEAL_DIR)
+        with mock.patch.object(agent.shutil, "disk_usage", side_effect=FileNotFoundError("gone")):
+            self.assertIn("gone", agent.disk_status()["error"])
+
     def test_selfheal_status_reports_uptime_and_recent_events(self):
         with tempfile.TemporaryDirectory() as temp:
             uptime = Path(temp) / "uptime"
@@ -68,6 +93,8 @@ class StatusAgentTests(unittest.TestCase):
                "DNS_RESOLVERS": json.dumps({"primary": "100.64.0.2", "secondary": ""})}
         with mock.patch.dict(os.environ, env), \
              mock.patch.object(agent, "backup_status", return_value={}), \
+             mock.patch.object(agent, "drill_status", return_value={}), \
+             mock.patch.object(agent, "disk_status", return_value={}), \
              mock.patch.object(agent, "selfheal_status", return_value={}), \
              mock.patch.object(agent.checks, "dns_lookup",
                                return_value=["100.64.0.3"]) as dns:

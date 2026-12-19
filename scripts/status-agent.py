@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import sys
 import urllib.error
@@ -16,6 +17,7 @@ spec = importlib.util.spec_from_file_location("check_services", Path(__file__).w
 checks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checks)
 BACKUP_MARKER = Path("/state/last-backup.json")
+DRILL_MARKER = Path("/state/last-drill.json")
 SELFHEAL_DIR = Path("/selfheal")
 UPTIME_FILE = Path("/proc/uptime")
 
@@ -33,6 +35,38 @@ def backup_status():
         return {"last_success": None, "offsite": None}
     except (OSError, ValueError, TypeError, KeyError) as error:
         return {"last_success": None, "offsite": None, "error": str(error)}
+
+
+def drill_status():
+    """The restore drill's last run and last pass, published by restore-drill.py."""
+    try:
+        with DRILL_MARKER.open() as marker:
+            data = json.load(marker)
+        if not isinstance(data, dict) or not isinstance(data.get("ok"), bool):
+            raise ValueError("invalid drill marker")
+        result = {"ok": data["ok"]}
+        for key in ("time", "ok_time"):
+            value = data.get(key)
+            if value is not None:
+                if not isinstance(value, str):
+                    raise ValueError("invalid drill marker")
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+            result[key] = value
+        return result
+    except FileNotFoundError:
+        return {"ok": None}
+    except (OSError, ValueError, TypeError) as error:
+        return {"ok": None, "error": str(error)}
+
+
+def disk_status(path=None):
+    """Use of the filesystem holding /var/lib (the self-heal mount), the one Docker fills."""
+    try:
+        total, used, free = shutil.disk_usage(path or SELFHEAL_DIR)
+    except OSError as error:
+        return {"error": str(error)}
+    percent = used / (used + free) * 100 if used + free else 0
+    return {"percent": round(percent, 1), "free_bytes": free, "total_bytes": total}
 
 
 def selfheal_status():
@@ -69,6 +103,8 @@ def status():
     return {
         "host": os.environ["STATUS_HOST"],
         "backup": backup_status(),
+        "drill": drill_status(),
+        "disk": disk_status(),
         "selfheal": selfheal_status(),
         "dns": {
             name: dns_status(server, primary, domain, os.environ.get("DNS_STANDBY_PROXY"))

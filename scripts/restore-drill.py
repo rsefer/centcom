@@ -147,8 +147,25 @@ def s3_prefix(env, host, host_specific):
     return f"{prefix.rstrip('/')}/{host}" if host_specific else prefix
 
 
-def docker(*args, timeout=3600):
-    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
+def docker(*args, timeout=3600, input=None):
+    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, input=input)
+
+
+def publish_status(record):
+    """Copy the result into the volume the dashboard's status agent reads, as backup.sh does.
+
+    Best effort: the drill's result and exit status do not depend on it.
+    """
+    summary = {key: record.get(key) for key in ("time", "ok", "ok_time")}
+    try:
+        done = docker("run", "--rm", "-i", "-v", "centcom_status_data:/status", CHECK_IMAGE, "sh", "-c",
+                      "cat > /status/last-drill.tmp && mv /status/last-drill.tmp /status/last-drill.json",
+                      timeout=300, input=json.dumps(summary) + "\n")
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"could not publish the drill result to the dashboard: {error}", file=sys.stderr)
+        return
+    if done.returncode != 0:
+        print(f"could not publish the drill result to the dashboard: {done.stderr.strip()}", file=sys.stderr)
 
 
 def check_archive(directory, archive):
@@ -298,6 +315,7 @@ def main(argv):
         marker.write_text(json.dumps(record, indent=1) + "\n")
     except OSError as error:
         print(f"could not write {marker}: {error}", file=sys.stderr)
+    publish_status(record)
     if not ok and not args.no_alert:
         body = (f"The restore drill on {host} failed against the {source} backup {label} at "
                 f"{datetime.datetime.now():%F %T}.\n\n" + "\n".join(f"* {f}" for f in failures)

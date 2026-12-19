@@ -308,19 +308,23 @@ class Probes(unittest.TestCase):
 
 class StandbyProxy(unittest.TestCase):
     CONFIG = Probes.CONFIG
-    VALUES = {"VPN_DOMAIN": "example.test", "TAILSCALE_IP_SOUTHCOM": "100.1.1.2"}
+    VALUES = {"VPN_DOMAIN": "example.test", "TAILSCALE_IP_NORTHCOM": "100.1.1.1",
+              "TAILSCALE_IP_SOUTHCOM": "100.1.1.2"}
 
-    def rows(self, error, days):
+    def rows(self, error, days, primary_days=None):
+        """primary_days defaults to days; the standby is probed first, then the primary."""
+        both = [days, days if primary_days is None else primary_days]
         with mock.patch.object(watch, "probe_standby", return_value=error) as probe, \
-             mock.patch.object(watch, "cert_days_left", return_value=days):
+             mock.patch.object(watch, "cert_days_left", side_effect=both) as cert:
             rows = {r["key"]: r for r in watch.standby_rows(self.CONFIG, self.VALUES, NOW)}
         probe.assert_called_once_with("example.test", "100.1.1.2")
+        self.assertEqual([call.args[1] for call in cert.call_args_list], ["100.1.1.2", "100.1.1.1"])
         return rows
 
     def test_healthy_standby_raises_nothing(self):
         rows = self.rows(None, 60)
-        self.assertEqual(set(rows), {"standby:proxy", "standby:cert"})
-        self.assertFalse(rows["standby:proxy"]["active"] or rows["standby:cert"]["active"])
+        self.assertEqual(set(rows), {"standby:proxy", "standby:cert", "primary:cert"})
+        self.assertFalse(any(row["active"] for row in rows.values()))
 
     def test_failing_checks_are_reported_with_the_script_output(self):
         row = self.rows("dashboard: connection or TLS failure", 60)["standby:proxy"]
@@ -331,7 +335,22 @@ class StandbyProxy(unittest.TestCase):
     def test_certificate_under_14_days_alerts_but_an_unreadable_one_does_not(self):
         self.assertTrue(self.rows(None, 13.2)["standby:cert"]["active"])
         self.assertIn("13 days", self.rows(None, 13.2)["standby:cert"]["detail"])
-        self.assertFalse(self.rows("tls", None)["standby:cert"]["active"])
+        rows = self.rows("tls", None)
+        self.assertFalse(rows["standby:cert"]["active"] or rows["primary:cert"]["active"])
+
+    def test_each_proxys_certificate_alerts_on_its_own(self):
+        rows = self.rows(None, 60, primary_days=9.4)
+        self.assertTrue(rows["primary:cert"]["active"])
+        self.assertIn("primary proxy northcom", rows["primary:cert"]["detail"])
+        self.assertIn("9 days", rows["primary:cert"]["detail"])
+        self.assertFalse(rows["standby:cert"]["active"])
+
+    def test_an_unknown_primary_address_skips_only_its_certificate(self):
+        values = {k: v for k, v in self.VALUES.items() if k != "TAILSCALE_IP_NORTHCOM"}
+        with mock.patch.object(watch, "probe_standby", return_value=None), \
+             mock.patch.object(watch, "cert_days_left", return_value=60):
+            rows = {r["key"] for r in watch.standby_rows(self.CONFIG, values, NOW)}
+        self.assertEqual(rows, {"standby:proxy", "standby:cert"})
 
     def test_nothing_without_a_domain_or_the_standby_address(self):
         self.assertEqual(watch.standby_rows(self.CONFIG, {"VPN_DOMAIN": "example.test"}, NOW), [])

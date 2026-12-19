@@ -34,6 +34,9 @@ Pi-hole (the host that runs dns-failover.py). It checks
   certificate, which must have more than 14 days left. The standby serves no
   traffic until failover, so without this a broken standby is found out when it
   is needed.
+* the primary proxy's certificate, with the same 14-day limit. Caddy renews it
+  at 30 days, so this fires only when renewal has been failing for about two
+  weeks; an unreachable primary is reported by the host and application probes.
 
 Nothing could report the probe host's own failure, so the last other host in
 services.toml (eastcom) checks that one host's status agent and nothing else.
@@ -314,28 +317,41 @@ def cert_days_left(domain, ip, now):
     return (expires - now) / 86400
 
 
+def cert_row(role, name, domain, days):
+    expiring = days is not None and days < CERT_WARN_DAYS
+    return {"key": f"{role}:cert", "label": f"{role} proxy certificate expiring", "active": expiring,
+            "detail": (f"The {role} proxy {name} serves a certificate for {domain} that expires in "
+                       f"{days:.0f} days. Caddy should renew it at 30; check its logs and the Route 53 "
+                       f"credentials." if expiring else ""),
+            "recovered": f"The {role} proxy {name} has a fresh certificate again.",
+            "confirm": PROBE_CONFIRM, "remind": LOCAL_REMIND}
+
+
 def standby_rows(config, values, now):
+    """Rows for the standby proxy's checks and for both proxies' certificates.
+
+    An unreadable certificate raises nothing here: the standby's checks and the
+    application probes report a proxy that is down or cannot complete TLS.
+    """
     domain = values.get("VPN_DOMAIN")
+    primary = config.get("proxy", {}).get("primary")
     standby = config.get("proxy", {}).get("standby")
     ip = registry.host_ip(config, values, standby) if standby else None
     if not (domain and ip):
         return []
     error = probe_standby(domain, ip)
-    days = cert_days_left(domain, ip, now)
-    expiring = days is not None and days < CERT_WARN_DAYS
-    return [
+    rows = [
         {"key": "standby:proxy", "label": "standby proxy failing", "active": error is not None,
          "detail": (f"The standby proxy {standby} ({ip}) is failing its checks, so failover to it "
                     f"would not work:\n  {error}"),
          "recovered": f"The standby proxy {standby} passes its checks again.",
          "confirm": PROBE_CONFIRM, "remind": PROBE_REMIND},
-        {"key": "standby:cert", "label": "standby proxy certificate expiring", "active": expiring,
-         "detail": (f"The standby proxy {standby} serves a certificate for {domain} that expires in "
-                    f"{days:.0f} days. Caddy should renew it at 30; check its logs and the Route 53 "
-                    f"credentials." if expiring else ""),
-         "recovered": f"The standby proxy {standby} has a fresh certificate again.",
-         "confirm": PROBE_CONFIRM, "remind": LOCAL_REMIND},
+        cert_row("standby", standby, domain, cert_days_left(domain, ip, now)),
     ]
+    primary_ip = registry.host_ip(config, values, primary) if primary and primary != standby else None
+    if primary_ip:
+        rows.append(cert_row("primary", primary, domain, cert_days_left(domain, primary_ip, now)))
+    return rows
 
 
 def probe_host_name(config, values):
