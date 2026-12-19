@@ -153,7 +153,7 @@ def download_from_replica(env, stamp, destination):
         raise RuntimeError(f"could not copy {stamp} from {host}: {' '.join((error + local.stderr).split())[-300:]}")
 
 
-def list_sources(env, root, host_specific, wanted):
+def list_sources(env, root, wanted):
     """({source: [timestamps, oldest first]}, {source: why it is unavailable})."""
     found, unavailable = {}, {}
     for source in SOURCES:
@@ -166,7 +166,7 @@ def list_sources(env, root, host_specific, wanted):
             elif source == "replica":
                 found[source] = list_replica_stamps(env)
             else:
-                found[source] = drill.list_s3_stamps(env, host_specific)
+                found[source] = drill.list_s3_stamps(env)
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             unavailable[source] = str(error)
     return found, unavailable
@@ -184,14 +184,14 @@ def choose(found, at):
     return best
 
 
-def fetch(env, source, stamp, root, host_specific, scratch):
+def fetch(env, source, stamp, root, scratch):
     """The directory holding the chosen backup; remote ones are downloaded into `scratch`."""
     if source == "local":
         return root / stamp
     if source == "replica":
         download_from_replica(env, stamp, scratch)
     else:
-        drill.download_from_s3(env, host_specific, scratch, stamp)
+        drill.download_from_s3(env, scratch, stamp)
     return scratch
 
 
@@ -304,10 +304,9 @@ def main(argv):
     for key in ("BACKUP_ROOT", "BACKUP_S3_BUCKET", "BACKUP_S3_PREFIX", "BACKUP_REPLICA_HOST", "BACKUP_REPLICA_DIR"):
         env[key] = os.environ.get(key) or env.get(key, "")
     root = Path(env["BACKUP_ROOT"] or Path.home() / "centcom-backups")
-    host_specific = (ROOT / "compose.yaml").is_symlink()
     host = socket.gethostname().split(".")[0]
 
-    found, unavailable = list_sources(env, root, host_specific, args.source)
+    found, unavailable = list_sources(env, root, args.source)
     if args.list:
         for source in SOURCES:
             if source in found:
@@ -353,7 +352,7 @@ def main(argv):
             root.mkdir(parents=True, exist_ok=True)
             scratch = Path(tempfile.mkdtemp(prefix=".restore-", dir=root))
             print(f"  downloading {stamp} from {source} ...")
-            directory = fetch(env, source, stamp, root, host_specific, scratch)
+            directory = fetch(env, source, stamp, root, scratch)
         incomplete = directory / "INCOMPLETE"
         if incomplete.is_file():
             print(f"  warning: {incomplete.read_text().strip()}")

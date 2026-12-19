@@ -25,7 +25,7 @@ class BootstrapTests(unittest.TestCase):
                 command.chmod(0o755)
             env = dict(os.environ, PATH=f"{root}:/usr/bin:/bin", LOG=str(log))
             result = subprocess.run(
-                ["sh", str(SCRIPT), "--bootstrap-only"],
+                ["sh", str(SCRIPT)],
                 env=env, capture_output=True, text=True, check=True,
             )
             commands = log.read_text()
@@ -35,9 +35,9 @@ class BootstrapTests(unittest.TestCase):
             self.assertNotIn("network create", commands)
             self.assertIn("sudo tailscale up", result.stdout)
 
-    def test_unknown_option_fails_before_setup(self):
+    def test_arguments_are_rejected_before_setup(self):
         result = subprocess.run(
-            ["sh", str(SCRIPT), "--invalid"], capture_output=True, text=True,
+            ["sh", str(SCRIPT), "--bootstrap-only"], capture_output=True, text=True,
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Usage:", result.stderr)

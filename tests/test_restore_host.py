@@ -101,7 +101,7 @@ class Choosing(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "20261201-031500").mkdir()
             (Path(temp) / "vaultwarden").mkdir()
-            found, unavailable = host.list_sources({}, Path(temp), True, "auto")
+            found, unavailable = host.list_sources({}, Path(temp), "auto")
         self.assertEqual(found["local"], ["20261201-031500"])
         self.assertIn("BACKUP_REPLICA_HOST", unavailable["replica"])
         self.assertIn("BACKUP_S3_BUCKET", unavailable["s3"])

@@ -159,10 +159,7 @@ def backup_overdue(marker, now, first_seen, host):
 
 def offsite_prefix(env, host):
     """The key prefix backup.sh syncs this host's backups to."""
-    prefix = (env.get("BACKUP_S3_PREFIX") or "centcom").rstrip("/")
-    if (ROOT / "compose.yaml").is_symlink():  # multi-host checkouts add the host name
-        prefix = f"{prefix}/{host}"
-    return prefix
+    return f"{(env.get('BACKUP_S3_PREFIX') or 'centcom').rstrip('/')}/{host}"
 
 
 def list_offsite(env, host):

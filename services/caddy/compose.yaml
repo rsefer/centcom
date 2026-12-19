@@ -17,9 +17,9 @@ services:
       start_period: 30s
       start_interval: 2s
     ports:
-      - "${TAILSCALE_IP_NORTHCOM:-${TAILSCALE_IP:?Set TAILSCALE_IP or TAILSCALE_IP_NORTHCOM}}:80:80"
-      - "${TAILSCALE_IP_NORTHCOM:-${TAILSCALE_IP:?Set TAILSCALE_IP or TAILSCALE_IP_NORTHCOM}}:443:443"
-      - "${TAILSCALE_IP_NORTHCOM:-${TAILSCALE_IP:?Set TAILSCALE_IP or TAILSCALE_IP_NORTHCOM}}:443:443/udp"
+      - "${TAILSCALE_IP_NORTHCOM:?Set TAILSCALE_IP_NORTHCOM}:80:80"
+      - "${TAILSCALE_IP_NORTHCOM:?Set TAILSCALE_IP_NORTHCOM}:443:443"
+      - "${TAILSCALE_IP_NORTHCOM:?Set TAILSCALE_IP_NORTHCOM}:443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./generated:/etc/caddy/generated:ro

@@ -130,7 +130,7 @@ class ServicesTests(unittest.TestCase):
         output = registry.status_env(config)
         self.assertIn('"primary": "${TAILSCALE_IP_B:?Set TAILSCALE_IP_B}"', output)
         self.assertIn('"secondary": "${TAILSCALE_IP_A:-}"', output)
-        self.assertIn("DNS_PRIMARY_PROXY=${TAILSCALE_IP_A:-${TAILSCALE_IP:", output)
+        self.assertIn("DNS_PRIMARY_PROXY=${TAILSCALE_IP_A:?Set TAILSCALE_IP_A}", output)
 
     def test_pihole_sync_uses_registry_replica_port_and_password_references(self):
         config = copy.deepcopy(SAMPLE)

@@ -138,7 +138,7 @@ or power. Self-heal's "reboot suppressed" usually means the network is down, so
 that email arrives once the connection returns.
 
 ## Power outage recovery
-- `scripts/setup.sh` installs an `@reboot` cron job that runs `scripts/boot-recover.sh`.
+- `scripts/setup-cron.sh` installs an `@reboot` cron job that runs `scripts/boot-recover.sh`.
 - On boot, that script waits for Docker and Tailscale, recreates `caddy_net` if missing, and runs `docker compose up -d --remove-orphans`.
 - Recovery logs are written to `~/centcom/boot-recover.log`.
 

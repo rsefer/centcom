@@ -43,7 +43,7 @@ class ProvisionHostTests(unittest.TestCase):
         for expected in (
             "hostnamectl set-hostname",
             "ln -sfn",
-            "setup.sh --bootstrap-only",
+            "scripts/setup.sh",
             "--advertise-tags=tag:centcom",
             "configure-routing.sh",
             "harden-host.sh",

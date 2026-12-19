@@ -174,14 +174,13 @@ class BackupRetentionTests(unittest.TestCase):
                              "compose start doop", "compose start doop-db"):
                 self.assertIn(expected, calls)
 
-    def test_multi_host_backup_uses_hostname_in_s3_prefix(self):
+    def test_backup_uses_hostname_in_s3_prefix(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             script_dir = root / "scripts"
             script_dir.mkdir()
             shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
             copy_registry(script_dir)
-            (root / "compose.yaml").symlink_to("docker-compose.northcom.yml")
             bin_dir = root / "bin"
             bin_dir.mkdir()
             for name, body in {"docker": "exit 0\n", "hostname": "echo northcom\n"}.items():

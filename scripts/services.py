@@ -175,16 +175,7 @@ def ip_ref(host):
 
 
 def host_ip(config, values, host):
-    address = values.get(ip_var(host))
-    if not address and host == config["proxy"]["primary"]:
-        address = values.get("TAILSCALE_IP")
-    return address
-
-
-def host_ip_ref(config, host):
-    if host == config["proxy"]["primary"]:
-        return "${%s:-${TAILSCALE_IP:?Set TAILSCALE_IP or %s}}" % (ip_var(host), ip_var(host))
-    return ip_ref(host)
+    return values.get(ip_var(host))
 
 
 def dns_fallbacks(config):
@@ -303,7 +294,7 @@ def outputs(config):
 
 def compose_bindings(config, host):
     """Small extends definitions; application settings remain in base Compose files."""
-    address = host_ip_ref(config, host)
+    address = ip_ref(host)
     lines = [HEADER.rstrip(), "services:"]
 
     def binding(name, directory, ports, override=False):
@@ -337,10 +328,10 @@ def status_env(config):
     resolvers = {}
     for index, host in enumerate(pihole_hosts(config)):
         label = ("primary", "secondary")[index] if index < 2 else host
-        resolvers[label] = (host_ip_ref(config, host) if index == 0
+        resolvers[label] = (ip_ref(host) if index == 0
                             else "${%s:-}" % ip_var(host))
     return (HEADER + "DNS_RESOLVERS=" + json.dumps(resolvers) + "\n"
-            + f"DNS_PRIMARY_PROXY={host_ip_ref(config, config['proxy']['primary'])}\n"
+            + f"DNS_PRIMARY_PROXY={ip_ref(config['proxy']['primary'])}\n"
             + "DNS_STANDBY_PROXY=${%s:-}\n" % ip_var(config["proxy"]["standby"]))
 
 

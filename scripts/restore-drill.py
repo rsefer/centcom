@@ -137,9 +137,9 @@ def problems_for(name, report):
     return problems
 
 
-def s3_prefix(env, host, host_specific):
+def s3_prefix(env, host):
     prefix = env.get("BACKUP_S3_PREFIX") or "centcom"
-    return f"{prefix.rstrip('/')}/{host}" if host_specific else prefix
+    return f"{prefix.rstrip('/')}/{host}"
 
 
 def docker(*args, timeout=3600, input=None, env=None):
@@ -204,11 +204,11 @@ def check_vaultwarden_age(root):
     return []
 
 
-def s3_base(env, host_specific):
+def s3_base(env):
     bucket = env.get("BACKUP_S3_BUCKET")
     if not bucket:
         raise RuntimeError("BACKUP_S3_BUCKET is not set")
-    return f"s3://{bucket}/{s3_prefix(env, socket.gethostname().split('.')[0], host_specific)}/"
+    return f"s3://{bucket}/{s3_prefix(env, socket.gethostname().split('.')[0])}/"
 
 
 def aws(env, *args):
@@ -217,9 +217,9 @@ def aws(env, *args):
     return docker("run", "--rm", *flags, *args, env=environment)
 
 
-def list_s3_stamps(env, host_specific):
+def list_s3_stamps(env):
     """Every backup timestamp under this host's S3 prefix, oldest first."""
-    base = s3_base(env, host_specific)
+    base = s3_base(env)
     listing = aws(env, AWS_IMAGE, "s3", "ls", base)
     if listing.returncode:
         raise RuntimeError(f"could not list {base}: {listing.stderr.strip()[-300:]}")
@@ -227,10 +227,10 @@ def list_s3_stamps(env, host_specific):
                                     if line.strip().startswith("PRE")) if TIMESTAMP.match(name))
 
 
-def download_from_s3(env, host_specific, destination, stamp=None):
+def download_from_s3(env, destination, stamp=None):
     """Sync an S3 backup for this host (the newest unless `stamp` is given) into destination."""
-    base = s3_base(env, host_specific)
-    stamp = stamp or latest_timestamp(list_s3_stamps(env, host_specific))
+    base = s3_base(env)
+    stamp = stamp or latest_timestamp(list_s3_stamps(env))
     if not stamp:
         raise RuntimeError(f"no timestamped backups under {base}")
     synced = aws(env, "-v", f"{destination}:/backup",
@@ -285,7 +285,7 @@ def main(argv):
         else:
             root.mkdir(parents=True, exist_ok=True)
             scratch_dir = Path(tempfile.mkdtemp(prefix=".drill-", dir=root))
-            label = download_from_s3(env, (ROOT / "compose.yaml").is_symlink(), scratch_dir)
+            label = download_from_s3(env, scratch_dir)
             directory = scratch_dir
         print(f"Restore drill on {host}: {source} backup {label}")
         results, extra = check_backup(directory)

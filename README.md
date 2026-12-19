@@ -4,9 +4,9 @@ Central Command for my local network.
 
 Services are reached through Caddy on the host's Tailscale IP.
 
-Operational scripts live in `scripts/`, and the FreshRSS updater lives in
-`services/freshrss/`. A `Makefile` wraps them: run `make help` to list targets,
-e.g. `make deploy`, `make reload`, or `make setup`.
+Operational scripts live in `scripts/`, and each app's Compose
+files live under `services/`. A `Makefile` wraps them: run `make help` to list targets,
+e.g. `make deploy` or `make reload`.
 
 Each application is organized under `services/` with its own `compose.yaml`, and each
 host's `docker-compose.<host>.yml` pulls in the ones it runs (Docker Compose v2.20+;

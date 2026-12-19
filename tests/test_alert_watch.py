@@ -265,7 +265,7 @@ class OffsiteRow(unittest.TestCase):
             "2026-12-03 03:20:00        120 stray.txt\n"))
         with mock.patch.object(watch.subprocess, "run", return_value=done) as run:
             self.assertEqual(watch.list_offsite(self.ENV, "southcom"), "20261203-031502")
-        self.assertIn("s3://bucket/pre/", run.call_args.args[0])
+        self.assertIn("s3://bucket/pre/southcom/", run.call_args.args[0])
 
     def test_listing_failure_raises_the_last_line_of_the_error(self):
         done = mock.Mock(returncode=1, stdout="", stderr="noise\nAn error occurred (AccessDenied)\n")
