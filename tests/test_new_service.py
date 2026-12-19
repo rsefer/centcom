@@ -66,7 +66,6 @@ class NewServiceTests(unittest.TestCase):
                                r"southcom\.compose\.yaml\n      service: notes\n")
         volumes = host.split("\nvolumes:\n")[1].split("\nnetworks:")[0]
         self.assertIn("  notes_data:", volumes)
-        self.assertIn("  - services/notes/compose.yaml", (self.root / "compose.single.yml").read_text())
         self.assertTrue((self.root / "services/caddy/www/public/images/notes.svg").is_file())
         self.assertIn("## Notes", (self.root / "docs/applications.md").read_text())
         self.assertRegex((self.root / "docs/hosts.md").read_text(), r"(?m)^\| southcom \|.*, Notes \|$")

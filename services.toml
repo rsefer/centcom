@@ -3,7 +3,7 @@
 # Generated files are gitignored and written during deploy. For local Compose
 # commands or dashboard builds, run `make generate` first. It writes:
 #   services/caddy/generated/routes.caddy           Caddy dashboard and service routes
-#   services/caddy/generated/<host>.env, single.env   Caddy upstream variables
+#   services/caddy/generated/<host>.env   Caddy upstream variables (proxy hosts)
 #   services/caddy/generated/<host>.compose.yaml      host port bindings
 #   services/caddy/generated/status.env               DNS resolver and proxy roles
 #   services/caddy/generated/pihole-sync.env           Pi-hole sync URLs and password references

@@ -160,5 +160,3 @@ The image builds for amd64 and arm64, so any host works.
   that resume works across machines and paths.
 - **T3 Code.** A T3 Code server in this container, linked as an environment, would give handoff
   natively. The container's isolation would carry over unchanged.
-- **Single-host stack.** `compose.single.yml` includes `dev` but publishes no port, so it is
-  reachable only through `docker exec`, and `DEV_SSH_PUBLIC_KEYS` must be set there too.

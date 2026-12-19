@@ -42,8 +42,7 @@ def declared_volumes(path):
 
 
 def compose_files():
-    return sorted([*ROOT.glob("docker-compose.*.yml"), *ROOT.glob("services/*/compose.yaml"),
-                   ROOT / "compose.single.yml"])
+    return sorted([*ROOT.glob("docker-compose.*.yml"), *ROOT.glob("services/*/compose.yaml")])
 
 
 class BackupCoverageTests(unittest.TestCase):

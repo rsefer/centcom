@@ -26,14 +26,6 @@ ensure_job() {
 	fi
 }
 
-if [ -L compose.yaml ]; then
-	echo "Multi-host FreshRSS uses its container's CRON_MIN schedule."
-elif ! printf '%s\n' "$SERVICES" | grep -Fxq rss; then
-	echo "FreshRSS is not configured on this host; skipping its cron job."
-else
-	ensure_job "FreshRSS refresh" "*/3 * * * *" "~/centcom/services/freshrss/refresh-rss.sh"
-fi
-
 ensure_job "Reboot recovery" "@reboot" "~/centcom/scripts/boot-recover.sh >> ~/centcom/boot-recover.log 2>&1"
 ensure_job "Backup" "15 3 * * *" "~/centcom/scripts/backup.sh >> ~/centcom/backup.log 2>&1"
 ensure_job "Alert watcher" "*/5 * * * *" "python3 ~/centcom/scripts/alert-watch.py >> ~/centcom/alert-watch.log 2>&1"

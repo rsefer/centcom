@@ -198,14 +198,14 @@ def pihole_hosts(config):
     return [entry["host"] for entry in config["services"]["pihole"]["placement"]]
 
 
-def upstreams(config, caddy_host=None):
-    """Caddy upstream variables as seen from caddy_host (None: everything local)."""
+def upstreams(config, caddy_host):
+    """Caddy upstream variables as seen from caddy_host."""
     values = {}
     for name, service in config["services"].items():
         if "container" not in service:
             continue
         placement = service["placement"]
-        if caddy_host is None or any(p["host"] == caddy_host for p in placement):
+        if any(p["host"] == caddy_host for p in placement):
             values[f"{env_name(name)}_UPSTREAM"] = service["container"]
             continue
         remote = next((p for p in placement if "port" in p), None)
@@ -215,7 +215,7 @@ def upstreams(config, caddy_host=None):
     status = config["status"]
     for host in config["hosts"]:
         key = f"STATUS_{env_name(host)}_UPSTREAM"
-        if caddy_host is None or host == caddy_host:
+        if host == caddy_host:
             values[key] = status["container"]
         else:
             values[key] = f"{ip_ref(host)}:{status['port']}"
@@ -289,10 +289,9 @@ def checks(config, kind):
 def outputs(config):
     """Generated files by path relative to the repository root."""
     files = {}
-    for label, host in [("single", None), (config["proxy"]["primary"], config["proxy"]["primary"]),
-                        (config["proxy"]["standby"], config["proxy"]["standby"])]:
+    for host in (config["proxy"]["primary"], config["proxy"]["standby"]):
         lines = [f"{key}={value}" for key, value in upstreams(config, host).items()]
-        files[f"services/caddy/generated/{label}.env"] = HEADER + "\n".join(lines) + "\n"
+        files[f"services/caddy/generated/{host}.env"] = HEADER + "\n".join(lines) + "\n"
     files["services/caddy/generated/routes.caddy"] = caddy_routes(config)
     for host in config["hosts"]:
         files[f"services/caddy/generated/{host}.compose.yaml"] = compose_bindings(config, host)
