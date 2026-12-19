@@ -2,7 +2,7 @@
 
 ENV_SYNC_HOSTS := all
 
-.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill restore-host test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -127,6 +127,9 @@ backup-vaultwarden: ## Make an encrypted Vaultwarden backup now (run on the Pi; 
 
 restore-drill: ## Prove the newest backup restores, without touching live data (run on the Pi): make restore-drill [SOURCE=local|s3]
 	python3 scripts/restore-drill.py $(if $(SOURCE),--source $(SOURCE))
+
+restore-host: ## Rebuild this host's data from a backup, service by service (run on the Pi): make restore-host [SOURCE=local|replica|s3] [AT=timestamp] [ONLY=svc,svc] [CHECK=1] [LIST=1] [YES=1]
+	python3 scripts/restore-host.py $(if $(SOURCE),--source $(SOURCE)) $(if $(AT),--at $(AT)) $(if $(ONLY),--only $(ONLY)) $(if $(CHECK),--check) $(if $(LIST),--list) $(if $(YES),--yes)
 
 backup-infra: ## Deploy S3 backup bucket + IAM policy: make backup-infra BUCKET=name IAM_USER=name [DAYS=100] (admin AWS creds)
 	./scripts/backup-infra.sh $(BUCKET) $(IAM_USER) $(or $(DAYS),100)

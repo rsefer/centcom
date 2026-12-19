@@ -16,7 +16,50 @@
 - Provision the S3 side with CloudFormation: `make backup-infra BUCKET=your-bucket IAM_USER=your-route53-user` (run with **admin** AWS credentials, e.g. `AWS_PROFILE=admin`). The stack (`scripts/backup-infra.yaml`) creates a private, encrypted bucket with a lifecycle rule expiring backups after 100 days (override with `DAYS=n`), plus an IAM managed policy attached to your existing Route53 user granting `s3:PutObject`/`s3:GetObject`/`s3:ListBucket` on the `centcom/` prefix. The bucket is retained if the stack is ever deleted. Re-run to update.
 - **Second copy on another host.** Set `BACKUP_REPLICA_HOST` (for example `northcom.local`) in the `.env` of the host that holds the data (southcom) and each successful backup is also streamed there over SSH with `tar` (no `rsync` needed) into `~/centcom-backups-replica/<host>/<timestamp>/`, or `BACKUP_REPLICA_DIR`. The copy is staged and moved into place only when complete, and old copies are pruned with the same `BACKUP_RETENTION`. It needs key-based SSH from the backing-up host to the replica: on southcom run `ssh-keygen -t ed25519` if it has no key, `ssh-copy-id northcom.local`, then confirm `ssh -o BatchMode=yes northcom.local true` works. A failed copy fails the backup (it emails and records no success). To restore from it, copy a directory back and use `restore.sh` as usual. The replica holds the same plaintext archives and `env` as the source, so keep that host as locked down.
 - Local pruning does not delete from S3; the stack's lifecycle rule caps storage cost instead.
-- Restore a single archive with `./scripts/restore.sh <archive.tar.gz>` — it maps the archive name back to its volume or host path and replaces the target's contents after confirmation. The archive is checked and extracted into a temporary Docker volume before the target is touched; the staging volume needs enough free disk space. A failure during the subsequent replacement can still leave the target incomplete. Stop the owning service first (e.g. `docker compose stop opengym-api`), then `docker compose up -d` afterwards. Test a restore occasionally; a backup you've never restored is a hope, not a backup.
+- To rebuild a whole host, use `make restore-host` ([below](#rebuilding-a-host-from-a-backup)). Restore a single archive with `./scripts/restore.sh <archive.tar.gz>` — it maps the archive name back to its volume or host path and replaces the target's contents after confirmation. The archive is checked and extracted into a temporary Docker volume before the target is touched; the staging volume needs enough free disk space. A failure during the subsequent replacement can still leave the target incomplete. Stop the owning service first (e.g. `docker compose stop opengym-api`), then `docker compose up -d` afterwards. Test a restore occasionally; a backup you've never restored is a hope, not a backup.
+
+## Rebuilding a host from a backup
+
+After `make new-host` replaces a dead Pi (southcom above all: Vaultwarden, Karakeep, Doop,
+openGym and openNutrition live there) the host runs but its volumes are empty. On the new
+host, in `~/centcom`, run:
+
+```sh
+make restore-host LIST=1        # which backups each source has (local, replica, s3)
+make restore-host CHECK=1       # verify the newest backup and show the plan, change nothing
+make restore-host               # restore it
+```
+
+With no options it picks the newest backup from any source (local `BACKUP_ROOT`, the
+`BACKUP_REPLICA_HOST` copy, or S3), preferring a local copy and then the replica when
+timestamps tie. `SOURCE=local|replica|s3` limits the choice, `AT=20261218-031500` picks a
+timestamp, and `ONLY=vault,keep` restores just those services (`CHECK=1` lists the names). A backup from the replica or S3 is downloaded to a scratch directory under
+`BACKUP_ROOT` first, which needs free space for one backup, and removed afterwards.
+
+It restores every service of the `backup` table in `services.toml` that this host runs, plus
+Pi-hole, Beszel, Caddy, FreshRSS and GoLink. For each service:
+
+1. **Check, before anything changes.** Each archive goes through the restore drill's checks
+   (it extracts, SQLite integrity, `expect_files`, `expect_rows`) and, for Postgres, its major
+   version must match the image (Doop 16, openNutrition 17). A service that fails, or whose
+   archive is missing from the backup, is left untouched and reported; re-run with an earlier
+   `AT=`. An `INCOMPLETE` marker in the backup is shown as a warning.
+2. **Stop, restore, start.** It stops the service's containers, restores each archive with
+   `scripts/restore.sh`, starts them again and waits for them to be running and stay up.
+3. **Post-restore step.** Pi-hole: copy `gravity-config.db` over `gravity.db` and run
+   `pihole -g`. FreshRSS: `scripts/restore-freshrss-subscriptions.sh`, then
+   `scripts/freshrss-category-defaults.sh`.
+
+One confirmation covers the whole run. The report ends with PASS or FAIL per service and exits
+non-zero if any failed; a service whose restore failed part way is left stopped, and one that
+`restore.sh` refused before touching is started again with its old data. Karakeep's search
+reindex cannot be scripted, so it is listed under "Still to do by hand": Admin > Background
+Jobs > Reindex.
+
+Not covered: `.env` (the `env` file in a backup is not restored: `make new-host` already wrote
+it from 1Password, which is the source of truth), the encrypted Vaultwarden backup (decrypt it
+and use `restore.sh`, see below), and the other hosts, whose state comes from the repo.
+`restore.sh` still restores one archive at a time.
 
 ## Vaultwarden encrypted backup
 

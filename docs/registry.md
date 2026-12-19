@@ -145,15 +145,17 @@ expect_files = ["db.db"]         # globs the restore drill must find in the arch
   `tar` through the shell.
 
 `backup.sh` reads these tables through `scripts/services.py backups`, `restore.sh`
-accepts each volume, and `restore-drill.py` takes its checks from the same place, so
-one entry covers all three. If the registry cannot be read, the backup fails and emails
+accepts each volume, `restore-drill.py` takes its checks from the same place and
+`restore-host.py` restores each entry's `services` and volumes (stopping, restoring and
+starting them), so one entry covers all four. If the registry cannot be read, the backup fails and emails
 instead of quietly skipping applications.
 
 Pi-hole, Beszel, FreshRSS, GoLink and Caddy need more than an archive (a database
 export, pruned metrics, OPML), so their code stays in `backup.sh`. Add a backup like
 that only when a plain archive will not do: write the `archive_mount` block there, add
-the volume to the bespoke list in `restore.sh`, and its checks to `EXPECT` in
-`restore-drill.py`. A volume that holds only derived or regenerable data goes in
+the volume to the bespoke list in `restore.sh`, its checks to `EXPECT` in
+`restore-drill.py`, and a component (with any post-restore step) to `BESPOKE` in
+`restore-host.py`. A volume that holds only derived or regenerable data goes in
 `EXEMPT` in `tests/test_backup_coverage.py` with a reason instead.
 
 `tests/test_host_files.py` keeps the hand-written Compose files in step with the
@@ -165,4 +167,5 @@ host, and when a host does not declare a volume its services mount.
 `tests/test_backup_coverage.py` fails when a named volume is neither backed up nor
 exempt, when a bespoke backup has no `restore.sh` case, when the registry and
 `backup.sh` both back up the same volume, or when an exemption names a volume that no
-longer exists.
+longer exists. `tests/test_restore_host.py` fails when `backup.sh` writes a bespoke archive
+that `restore-host.py` has no `BESPOKE` entry for.

@@ -211,22 +211,36 @@ def check_vaultwarden_age(root):
     return []
 
 
-def download_from_s3(env, host_specific, destination):
-    """Sync the newest S3 backup for this host into destination; return its timestamp."""
+def s3_base(env, host_specific):
     bucket = env.get("BACKUP_S3_BUCKET")
     if not bucket:
         raise RuntimeError("BACKUP_S3_BUCKET is not set")
-    base = f"s3://{bucket}/{s3_prefix(env, socket.gethostname().split('.')[0], host_specific)}/"
-    aws = ["run", "--rm", "--env-file", str(ROOT / ".env")]
-    listing = docker(*aws, AWS_IMAGE, "s3", "ls", base)
+    return f"s3://{bucket}/{s3_prefix(env, socket.gethostname().split('.')[0], host_specific)}/"
+
+
+def aws(*args):
+    """Run the AWS CLI image with the credentials from .env, as backup.sh does."""
+    return docker("run", "--rm", "--env-file", str(ROOT / ".env"), *args)
+
+
+def list_s3_stamps(env, host_specific):
+    """Every backup timestamp under this host's S3 prefix, oldest first."""
+    base = s3_base(env, host_specific)
+    listing = aws(AWS_IMAGE, "s3", "ls", base)
     if listing.returncode:
         raise RuntimeError(f"could not list {base}: {listing.stderr.strip()[-300:]}")
-    stamp = latest_timestamp(line.split()[-1].rstrip("/") for line in listing.stdout.splitlines()
-                             if line.strip().startswith("PRE"))
+    return sorted(name for name in (line.split()[-1].rstrip("/") for line in listing.stdout.splitlines()
+                                    if line.strip().startswith("PRE")) if TIMESTAMP.match(name))
+
+
+def download_from_s3(env, host_specific, destination, stamp=None):
+    """Sync an S3 backup for this host (the newest unless `stamp` is given) into destination."""
+    base = s3_base(env, host_specific)
+    stamp = stamp or latest_timestamp(list_s3_stamps(env, host_specific))
     if not stamp:
         raise RuntimeError(f"no timestamped backups under {base}")
-    synced = docker(*aws, "-v", f"{destination}:/backup", AWS_IMAGE,
-                    "s3", "sync", f"{base}{stamp}/", "/backup", "--no-progress")
+    synced = docker("run", "--rm", "--env-file", str(ROOT / ".env"), "-v", f"{destination}:/backup",
+                    AWS_IMAGE, "s3", "sync", f"{base}{stamp}/", "/backup", "--no-progress")
     if synced.returncode:
         raise RuntimeError(f"could not download {base}{stamp}/: {synced.stderr.strip()[-300:]}")
     return stamp
