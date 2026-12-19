@@ -146,7 +146,20 @@ class DevIsolationTests(unittest.TestCase):
         self.assertIn('wait "$sshd_pid"', entrypoint)          # sshd decides when the container ends
         self.assertNotIn("--extra-listen", entrypoint)         # no listener beyond the local socket
         self.assertNotIn("--allow-anonymous", entrypoint)
-        self.assertNotIn("--tailscale", entrypoint)
+        # A tailnet node is opt-in, and only ever as tag:dev (never as a person, whose
+        # login would sit in the volume for anything in the container to take).
+        self.assertIn('[ -n "${DEV_REX_TAILSCALE:-}" ]', entrypoint)
+        self.assertIn("--tailscale-advertise-tag tag:dev", entrypoint)
+        self.assertEqual(entrypoint.count("--tailscale "), 1)
+        self.assertIn("DEV_REX_TAILSCALE: ${DEV_REX_TAILSCALE:-}", COMPOSE)
+        self.assertNotIn("DEV_REX_TAILSCALE=1", (ROOT / ".env.sample").read_text().replace("# DEV_REX_TAILSCALE=1", ""))
+
+    def test_the_dev_tag_is_reachable_by_admins_and_grants_nothing(self):
+        policy = (ROOT / "tailscale/policy.hujson").read_text()
+        self.assertRegex(policy, r'"tag:dev":\s*\["autogroup:admin"\]')
+        grants = policy.split('"grants"')[1].split('"tests"')[0]
+        self.assertRegex(grants, r'"src": \["autogroup:admin"\],\s*"dst": \["tag:dev"\],\s*"ip":\s*\["tcp:443"\]')
+        self.assertNotRegex(grants, r'"src":\s*\[[^\]]*tag:dev')
 
 
 if __name__ == "__main__":

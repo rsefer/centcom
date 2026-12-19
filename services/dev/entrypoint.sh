@@ -42,11 +42,22 @@ rm -rf "${XDG_RUNTIME_DIR:?}/rex"
 
 # The Rex server (https://www.superlogical.com/rex/docs/linux/server-modes.md) is a
 # convenience on top of SSH, so it must never take sshd down with it: it is restarted
-# if it exits, and sshd is what the container lives and dies by. Rex clients reach it
-# only through SSH (`rex -S ssh://...`); it has no listener of its own.
+# if it exits, and sshd is what the container lives and dies by. By default its only
+# listener is the local socket, reached through SSH (`rex -S ssh://...`).
+#
+# DEV_REX_TAILSCALE=1 also gives it its own tailnet node (for the Rex apps' pairing). The node
+# must enrol as tag:dev, which the tailnet policy lets only admins reach and lets reach
+# nothing. A node enrolled as a person would hand anything running here that person's access,
+# because its login is saved in the volume. tag:dev is applied only when the node first
+# enrols, so to change it, delete ~/.local/state/rex/tsnet and enrol again.
+rex_args=""
+if [ -n "${DEV_REX_TAILSCALE:-}" ]; then
+	rex_args="--tailscale --tailscale-hostname rex-dev --tailscale-advertise-tag tag:dev --tailscale-allow-tailnet-members"
+fi
 (
 	while :; do
-		rex server run || true
+		# shellcheck disable=SC2086
+		rex server run $rex_args || true
 		echo "rex server exited; restarting in 5s" >&2
 		sleep 5
 	done
