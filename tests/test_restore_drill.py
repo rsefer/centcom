@@ -144,7 +144,6 @@ class CheckBackup(unittest.TestCase):
     def test_archives_are_checked_in_throwaway_containers_with_the_backup_read_only(self):
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "caddy_data.tar.gz").write_bytes(b"x")
-            (Path(temp) / "env").write_text("A=1\n")
             with mock.patch.object(drill, "docker", return_value=completed(stdout=json.dumps(report()))) as run:
                 results, extra = drill.check_backup(temp)
         args = run.call_args.args
@@ -153,11 +152,11 @@ class CheckBackup(unittest.TestCase):
         self.assertEqual([(name, problems) for name, _, problems in results], [("caddy_data", [])])
         self.assertEqual(extra, [])
 
-    def test_missing_env_and_empty_backup_are_reported(self):
+    def test_empty_backup_is_reported(self):
         with tempfile.TemporaryDirectory() as temp:
             results, extra = drill.check_backup(temp)
         self.assertEqual(results, [])
-        self.assertEqual(len(extra), 2)
+        self.assertEqual(len(extra), 1)
 
     def test_a_failing_or_garbled_checker_is_a_failure_not_a_crash(self):
         with tempfile.TemporaryDirectory() as temp:

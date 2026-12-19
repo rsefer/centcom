@@ -161,6 +161,31 @@ class DrillRow(unittest.TestCase):
         self.assertTrue(watch.drill_overdue("{}", NOW, NOW - 46 * 86400, "southcom")[0])
 
 
+class FailoverRow(unittest.TestCase):
+    def row(self, directory, age_minutes=None, first_seen_minutes=0):
+        if age_minutes is not None:
+            heartbeat = Path(directory) / "state.json"
+            heartbeat.touch()
+            os.utime(heartbeat, (NOW - age_minutes * 60, NOW - age_minutes * 60))
+        return watch.failover_row(Path(directory), NOW, NOW - first_seen_minutes * 60, "southcom")
+
+    def test_not_installed_means_no_row(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertIsNone(watch.failover_row(Path(temp) / "absent", NOW, NOW, "southcom"))
+
+    def test_a_recent_heartbeat_is_quiet_and_a_stale_one_alerts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertFalse(self.row(temp, age_minutes=2)["active"])
+            row = self.row(temp, age_minutes=30)
+            self.assertTrue(row["active"])
+            self.assertIn("30 minutes", row["detail"])
+
+    def test_no_heartbeat_yet_alerts_only_once_the_watcher_has_waited_the_limit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertFalse(self.row(temp, first_seen_minutes=5)["active"])
+            self.assertTrue(self.row(temp, first_seen_minutes=15)["active"])
+
+
 class VaultwardenRow(unittest.TestCase):
     def rows(self, marker_hours, vault=True):
         with tempfile.TemporaryDirectory() as temp:
@@ -425,6 +450,18 @@ class Main(unittest.TestCase):
                     watch.main([])
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0][1], "[centcom] eastcom: southcom unreachable")
+
+    def test_a_run_that_finds_the_previous_one_still_going_does_nothing(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / ".last-success").write_text(stamp(72) + "\n")
+            state = Path(temp) / "state"
+            state.mkdir()
+            with (state / "lock").open("w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                self.run_main(temp).assert_not_called()
+            self.assertFalse((state / "state.json").exists())
+            self.assertEqual(self.run_main(temp).call_count, 1)  # the lock was released
 
     def test_unconfigured_smtp_does_not_nag(self):
         with tempfile.TemporaryDirectory() as temp:

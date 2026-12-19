@@ -31,8 +31,6 @@ class BumpImageTests(unittest.TestCase):
                            ("rss", FLOATING)):
             (self.root / "services" / name).mkdir(parents=True)
             (self.root / "services" / name / "compose.yaml").write_text(text)
-        (self.root / "docs").mkdir()
-        (self.root / "docs" / "applications.md").write_text("Pinned to `1.37.5`.\nOther text.\n")
         patch = mock.patch.object(bump, "ROOT", self.root)
         patch.start()
         self.addCleanup(patch.stop)
@@ -51,7 +49,6 @@ class BumpImageTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.text("vaultwarden"), VAULTWARDEN.replace("1.37.5", "1.38.0"))
         self.assertIn("services/vaultwarden/compose.yaml:3", out)
-        self.assertIn("Still mentions 1.37.5: docs/applications.md:1", out)
         self.assertIn("Nothing was deployed", out)
 
     def test_dry_run_changes_nothing(self):

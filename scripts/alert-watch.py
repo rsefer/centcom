@@ -27,6 +27,9 @@ Every host checks itself:
 One host also probes the others, so a dead host cannot report itself: the
 DNS_FAILOVER_HOST from .env, else the first host in services.toml without a
 Pi-hole (the host that runs dns-failover.py). It checks
+* that dns-failover.py is still completing runs: its `state.json` (in
+  /var/lib/centcom-dns-failover) was rewritten in the last 10 minutes.
+  Skipped when that directory does not exist, i.e. the timer was never installed.
 * each host's status agent (http://<tailscale ip>:<status port>/healthz), and
 * each dashboard application's HTTPS URL; redirects and authentication
   challenges count as up, as they do on the dashboard, and
@@ -54,6 +57,7 @@ Needs SMTP_* and DNS_ALERT_* in .env (see alerts.py). State: ~/.local/state/cent
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import datetime
+import fcntl
 import importlib.util
 import json
 import os
@@ -87,6 +91,8 @@ AWS_CLI_IMAGE = "amazon/aws-cli:2.27.49"  # keep in step with scripts/backup.sh
 DRILL_MAX_AGE = datetime.timedelta(days=45)
 CERT_WARN_DAYS = 14
 SELFHEAL_EVENTS = Path("/var/lib/centcom-selfheal/events.log")
+FAILOVER_STATE = Path("/var/lib/centcom-dns-failover")  # the systemd unit's state directory
+FAILOVER_MAX_AGE = 10 * 60  # dns-failover.py completes a run every minute
 DISK_WARN_PERCENT = 85
 DISK_CLEAR_PERCENT = 80  # hysteresis: an alert clears only below this
 DISK_PATHS = (Path("/"), Path("/var/lib/docker"))
@@ -162,9 +168,10 @@ def offsite_prefix(env, host):
 def list_offsite(env, host):
     """Name of the newest backup directory in the bucket (YYYYMMDD-HHMMSS), or None."""
     url = f"s3://{env['BACKUP_S3_BUCKET']}/{offsite_prefix(env, host)}/"
+    flags, environment = registry.aws_docker(env)
     result = subprocess.run(
-        ["docker", "run", "--rm", "--env-file", str(ROOT / ".env"), AWS_CLI_IMAGE, "s3", "ls", url],
-        capture_output=True, text=True, timeout=120)
+        ["docker", "run", "--rm", *flags, AWS_CLI_IMAGE, "s3", "ls", url],
+        capture_output=True, text=True, timeout=120, env=environment)
     if result.returncode != 0:
         raise OSError((result.stderr.strip().splitlines() or ["aws s3 ls failed"])[-1])
     names = re.findall(r"PRE (\d{8}-\d{6})/", result.stdout)
@@ -259,6 +266,26 @@ def disk_rows(paths, tracked, host, usage=shutil.disk_usage):
             "recovered": f"The disk holding {where} on {host} is below {DISK_CLEAR_PERCENT}% again.",
             "confirm": PROBE_CONFIRM, "remind": LOCAL_REMIND})
     return rows
+
+
+def failover_row(directory, now, first_seen, host):
+    """Row for dns-failover.py's heartbeat (state.json is rewritten by every completed run), or None
+    when it is not installed on this host."""
+    if not directory.is_dir():
+        return None
+    try:
+        last = (directory / "state.json").stat().st_mtime
+    except OSError:
+        last = None  # never completed a run: flagged once the watcher is older than the limit
+    age = now - (first_seen if last is None else last)
+    minutes = int(age // 60)
+    detail = (f"DNS failover has not completed a run on {host} in {minutes} minutes (it runs every "
+              "minute), so Pi-hole and proxy failover are not happening. Either the timer stopped, "
+              "the run is failing, or this host's Tailscale is down: `journalctl -u "
+              "centcom-dns-failover -n 50`, `systemctl status centcom-dns-failover.timer`.")
+    return {"key": "dns-failover", "label": "DNS failover not running", "active": age > FAILOVER_MAX_AGE,
+            "detail": detail, "recovered": f"DNS failover is completing runs again on {host}.",
+            "confirm": 1, "remind": LOCAL_REMIND}
 
 
 def selfheal_attention(lines, host):
@@ -495,11 +522,25 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    directory = state_dir()
+    if args.dry_run:
+        return run(args, directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    # Cron starts a run every 5 minutes; a slow one (probes that time out) must not
+    # overlap the next and race it on the state file.
+    with (directory / "lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log("the previous run is still going; skipping this one")
+            return 0
+        return run(args, directory)
 
+
+def run(args, directory):
     env = alerts.settings()
     host = socket.gethostname().split(".")[0]
     now = datetime.datetime.now(datetime.timezone.utc).timestamp()
-    directory = state_dir()
     state_file = directory / "state.json"
     try:
         state = json.loads(state_file.read_text())
@@ -522,6 +563,9 @@ def main(argv):
             if probe == host:
                 rows += probe_checks(config, env, host)
                 rows += standby_rows(config, env, now)
+                row = failover_row(FAILOVER_STATE, now, state["first_seen"], host)
+                if row:
+                    rows.append(row)
             elif watcher_host_name(config, env) == host:
                 rows += probe_checks(config, env, host, only=[probe])
         except (OSError, ValueError, KeyError) as error:

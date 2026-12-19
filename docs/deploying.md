@@ -78,9 +78,8 @@ newest upstream release (the `UPSTREAM` table in `scripts/check-images.py`); giv
 `TO=1.38.0` to choose the version, and `DRY_RUN=1` to see the change without
 writing it. `IMAGE` is the name `check-images` and the digest email print. Only the
 version inside the tag changes, so a `v` prefix stays and a tag written
-`${EXECUTOR_VERSION:-2.0.0-beta.94}` gets a new default (it warns that a host's `.env`
-setting of that variable would still win, and lists docs that still show the old
-version). It never deploys: read the release notes, take a backup if the application
+`${EXECUTOR_VERSION:-<version>}` gets a new default (it warns that a host's `.env`
+setting of that variable would still win). It never deploys: read the release notes, take a backup if the application
 holds data, review `git diff`, commit, then `make deploy`. Floating tags (`latest`)
 have nothing to bump, and `postgres` is refused because a major version change needs a
 dump and restore. Meilisearch and the beta applications can also need a data migration:

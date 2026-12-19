@@ -39,6 +39,11 @@ if [ -f .env ]; then
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-$(env_get BACKUP_S3_PREFIX)}"
 	VAULTWARDEN_AGE_RECIPIENT="${VAULTWARDEN_AGE_RECIPIENT:-$(env_get VAULTWARDEN_AGE_RECIPIENT)}"
 	VAULTWARDEN_BACKUP_KEEP="${VAULTWARDEN_BACKUP_KEEP:-$(env_get VAULTWARDEN_BACKUP_KEEP)}"
+	# The aws-cli container gets its own credentials only, not the rest of .env.
+	for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION; do
+		value="$(env_get "$key")"
+		[ -z "$value" ] || export "$key=$value"
+	done
 fi
 BACKUP_ROOT="${BACKUP_ROOT:-$HOME/centcom-backups}"
 VAULTWARDEN_BACKUP_KEEP="${VAULTWARDEN_BACKUP_KEEP:-30}"
@@ -142,7 +147,8 @@ if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
 		BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX%/}/$host"
 	fi
 	echo "Uploading to s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/vaultwarden/$name"
-	docker run --rm --env-file .env -v "$dest":/backup:ro amazon/aws-cli:2.27.49 \
+	docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+		-v "$dest":/backup:ro amazon/aws-cli:2.27.49 \
 		s3 cp "/backup/$name" "s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/vaultwarden/$name" --no-progress
 else
 	echo "BACKUP_S3_BUCKET is not set; keeping the encrypted backup on this host only"
