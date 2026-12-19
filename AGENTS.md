@@ -20,6 +20,11 @@ This document serves as a guide to leveraging agents for working within this rep
 - Test once, fix if needed, verify once. No unnecessary iterations.
 - Budget: 50 tool calls maximum. Work efficiently.
 
+## Environment files
+- To add or change a `.env` entry on a host (or all hosts, or the local checkout), use `make env-set KEY=<name> HOST=<all|local|host[,host]>` whenever you can. Do not hand-edit a host's `.env` or write `sed`/`echo >>` one-offs. It warns on replacement, keeps a backup and writes atomically. See `docs/environment.md`.
+- Never pass a secret as `VALUE=`; leave it out so the script prompts for it.
+- Add any new key to `.env.sample` too.
+
 ## What you need from me
 - End every turn where you're blocked on me, or where the next step needs me, with a short
 "**What I need from you**" section. Numbered, one concrete action per item: exactly what to do, where (which site, app, file or person), and what to send back. e.g. "Log into CommBank NetBank and export Jan to Jun 2026 as CSV, then drop it in 'inbox/'", not "I need the bank data'.
