@@ -22,7 +22,7 @@ services:
       EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "true"
       # Exact origins exempt from Executor's outbound URL checks; this is what lets
       # "Connect a service" probe the tailnet-only MCP URLs. Add each origin here.
-      EXECUTOR_URL_ALLOW_HTTP_ORIGINS: '["https://gym.${VPN_DOMAIN}"]'
+      EXECUTOR_URL_ALLOW_HTTP_ORIGINS: '["https://gym.${VPN_DOMAIN}","https://ha.${VPN_DOMAIN}"]'
     volumes:
       - executor_data:/app/data
     mem_limit: 1g
