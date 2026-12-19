@@ -1,0 +1,118 @@
+# Dev environment
+
+`dev` is a persistent shell for running Claude Code and everyday dev CLIs away from
+your laptop. It is one container with SSH, tmux, git, gh, Node, Python and the Claude
+Code CLI, and a home directory kept in the `dev_home` volume. Start work from the
+laptop, detach, and Claude keeps running.
+
+It runs on eastcom for now. It is not tied to a host: see [Moving it](#moving-it-to-another-host).
+It is not a web app, so it has no Caddy route, dashboard card or registry entry in
+`services.toml`; it is reached by SSH on the host's Tailscale IP, port 18092.
+
+## Isolation
+
+`dev` runs code an agent chooses, often with Claude's permission prompts off, so it is
+cut off from everything else here:
+
+- It is **not on `caddy_net`**. It has its own bridge, `dev0`, and cannot reach other containers.
+- `scripts/dev-firewall.sh` limits that bridge's egress to the **public internet**. The
+  tailnet (`100.64.0.0/10`, which includes Vaultwarden, Executor, Doop and the Pi-holes),
+  the LAN, other Docker networks and the host itself are all blocked. DNS goes to
+  `9.9.9.9` (`DEV_DNS`) because the Pi-holes are tailnet addresses.
+- It runs as an unprivileged user, with **no capabilities, no sudo, no Docker socket and no bind
+  mounts**. It cannot see this repository or `.env`. sshd runs as that user too, so it can
+  log in as nobody else.
+- Only admins on the tailnet can reach port 18092, and not the other hosts
+  ([policy](networking.md)). Login is by key only.
+
+`make reload` installs the firewall (a systemd unit that reapplies it at boot and when
+Docker restarts) before it starts the stack, and stops if that fails, so `dev` never
+runs unfiltered. `tests/test_dev_service.py` fails if any of this is weakened.
+
+What `dev` can still do: read and write its own volume, use your Claude login and GitHub
+token (below) and reach the internet. Give it only credentials you could lose.
+
+## Setting it up
+
+1. Put your SSH public key in `.env` as `DEV_SSH_PUBLIC_KEYS` on the host that runs
+   it: the whole line of the key you use from your laptop (`cat ~/.ssh/id_ed25519.pub`), in
+   double quotes, and `|` between several keys. Optionally `DEV_GH_TOKEN`, a fine-grained GitHub token
+   limited to the repositories it needs (contents read/write; leave `main` protected so it
+   can only push branches). Limits and the CLI version are in `.env.sample`.
+2. `make policy-apply` to open port 18092 to admins.
+3. `make deploy HOST=eastcom`. The first run builds the image, which takes several
+   minutes on a Pi.
+4. Add this to `~/.ssh/config` on your laptop (use the host's Tailscale name or IP):
+
+   ```
+   Host dev
+     HostName eastcom
+     Port 18092
+     User dev
+     IdentityFile ~/.ssh/id_ed25519
+     IdentitiesOnly yes
+     ServerAliveInterval 30
+
+   Host devt
+     HostName eastcom
+     Port 18092
+     User dev
+     IdentityFile ~/.ssh/id_ed25519
+     IdentitiesOnly yes
+     ServerAliveInterval 30
+     RequestTTY yes
+     RemoteCommand tmux new -A -s main
+   ```
+
+   `ssh devt` attaches to a tmux session that survives disconnects; `dev` is a plain
+   shell and is the one to use for `scp`, `rsync` and port forwarding (`ssh -L 3000:localhost:3000 dev`).
+5. Run `claude` once and sign in with your subscription: it prints a URL to open on
+   your laptop and asks for the code back. The login stays in `dev_home`.
+6. Git access: `DEV_GH_TOKEN` makes `gh` and git over HTTPS work immediately. For SSH
+   instead, run `ssh-keygen -t ed25519` in `dev` and add the public key as a deploy
+   key on each repository.
+
+Clones go under `~/work`. Run `git config --global user.name` and `user.email` once.
+
+## Operating it
+
+- **Upgrading Claude Code.** The CLI is pinned. Set `DEV_CLAUDE_CODE_VERSION` in `.env`
+  (or change the default in `services/dev/compose.yaml`) and `make deploy`. Auto-update is off.
+- **Deploys end tmux sessions.** Anything that changes the image or the container
+  recreates it. Use `claude --resume` to pick a conversation back up.
+- **Unpushed work is not backed up.** `dev_home` is exempt in `tests/test_backup_coverage.py`:
+  push a branch, and sign in again after a loss. It is also written constantly by installs and
+  builds, so run it from an SSD, not an SD card (see
+  [Booting from an external disk](hosts.md#booting-from-an-external-disk)).
+- **Limits.** 2 CPUs and 3 GB by default (`DEV_CPUS`, `DEV_MEM_LIMIT`). Size them to the
+  host in Beszel; a Pi that also runs DNS should not be starved by a build.
+- **Tools.** The image has no sudo and no Docker. Install per-user tools into `~/.local`, or add them to
+  `services/dev/Dockerfile` and redeploy. Running containers inside `dev` is not supported.
+- **Logs.** `docker compose logs dev` shows sshd logins. `docker exec -it dev bash` gets a
+  shell from the host if SSH is broken.
+- **Firewall.** `scripts/dev-firewall.sh status` shows the rules; `remove` takes them off
+  (the next reload puts them back).
+
+## Moving it to another host
+
+1. On the new host, move the `dev` service, `dev_home` volume and `dev_net` network from
+   `docker-compose.<old>.yml` to `docker-compose.<new>.yml`, using that host's
+   `TAILSCALE_IP_<NEW>` in the port line, and set `DEV_SSH_PUBLIC_KEYS` in its `.env`.
+2. To keep the login, clones and host key, stop `dev` on the old host and copy the volume:
+   `docker run --rm -v centcom_dev_home:/v alpine tar -C /v -c . | ssh <new> 'docker run --rm -i -v centcom_dev_home:/v alpine tar -C /v -x'`.
+   Skipping this starts clean: sign in again and re-clone.
+3. `make deploy HOST=<new>` (it installs the firewall there), then point `HostName` in
+   your SSH config at the new host. Remove `dev` and its volume from the old host.
+
+The image builds for amd64 and arm64, so any host works.
+
+## Not built yet
+
+- **Handing a session from the laptop.** Claude keeps conversations as local files per
+  working directory. The plan is a script that commits work to a branch, copies the
+  conversation across, and runs `claude --resume` here. This needs a spike to check
+  that resume works across machines and paths.
+- **T3 Code.** A T3 Code server in this container, linked as an environment, would give handoff
+  natively. The container's isolation would carry over unchanged.
+- **Single-host stack.** `compose.single.yml` includes `dev` but publishes no port, so it is
+  reachable only through `docker exec`, and `DEV_SSH_PUBLIC_KEYS` must be set there too.

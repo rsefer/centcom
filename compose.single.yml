@@ -12,3 +12,4 @@ include:
   - services/executor/compose.yaml
   - services/vaultwarden/compose.yaml
   - services/nutrition/compose.yaml
+  - services/dev/compose.yaml

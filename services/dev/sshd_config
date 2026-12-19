@@ -1,0 +1,28 @@
+# sshd for the dev container. It runs as the unprivileged `dev` user, so it can only
+# ever log in as dev; this file is root-owned in the image and the user cannot edit it.
+Port 2222
+HostKey /home/dev/.ssh-host/ssh_host_ed25519_key
+PidFile /tmp/sshd.pid
+
+UsePAM no
+AllowUsers dev
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthorizedKeysFile /home/dev/.ssh/authorized_keys
+
+# ~/.ssh/environment carries GH_TOKEN and the Claude settings the entrypoint writes.
+PermitUserEnvironment yes
+AcceptEnv LANG LC_*
+
+# Port forwarding is how a dev server in here is reached from the laptop.
+AllowTcpForwarding yes
+GatewayPorts no
+X11Forwarding no
+PrintMotd no
+
+ClientAliveInterval 30
+ClientAliveCountMax 4
+Subsystem sftp internal-sftp
+LogLevel INFO

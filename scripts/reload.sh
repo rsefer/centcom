@@ -43,6 +43,13 @@ wait_for_service() {
 
 # Generate Caddy routes/upstreams and dashboard data before building or starting services.
 python3 scripts/services.py generate
+# dev runs agent-driven code and may reach only the public internet. Its egress rules
+# go in before it can start, and a failure here stops the reload rather than leaving dev
+# unfiltered. Re-run on every reload so a flushed firewall is restored.
+services="$(docker compose config --services)"
+if printf '%s\n' "$services" | grep -Fxq dev; then
+	sh scripts/dev-firewall.sh install
+fi
 # A rollback sets RELOAD_SKIP_PULL so it restores configuration without
 # fetching newer images.
 if [ -z "${RELOAD_SKIP_PULL:-}" ]; then
@@ -70,7 +77,6 @@ if [ -n "$stale" ]; then
 	docker compose up -d --no-deps --force-recreate $stale
 fi
 
-services="$(docker compose config --services)"
 if printf '%s\n' "$services" | grep -Fxq status-agent; then
 	docker compose up -d --no-deps --force-recreate status-agent
 fi

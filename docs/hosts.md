@@ -15,7 +15,7 @@ Each host file extends the shared service definitions under `services/`.
 | --- | --- | --- |
 | northcom | `docker-compose.northcom.yml` | Caddy, Pi-hole, Pi-hole sync, Beszel agent, status agent |
 | southcom | `docker-compose.southcom.yml` | Standby Caddy, Beszel, Excalidraw, FreshRSS, GoLink, openGym, Doop, Executor, Vaultwarden, OpenNutrition, status agent |
-| eastcom | `docker-compose.eastcom.yml` | Secondary Pi-hole, Beszel agent, status agent |
+| eastcom | `docker-compose.eastcom.yml` | Secondary Pi-hole, Beszel agent, status agent, dev |
 
 For example, on northcom run `ln -s docker-compose.northcom.yml compose.yaml`
 from the repository root; use each host's matching target on the other hosts.

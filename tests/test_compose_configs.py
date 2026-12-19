@@ -46,7 +46,8 @@ class ComposeConfigTests(unittest.TestCase):
                    PIHOLE_NORTHCOM_PASSWORD="primary-test",
                    PIHOLE_EASTCOM_PASSWORD="replica-test", VPN_DOMAIN="example.com",
                    DOOP_POSTGRES_PASSWORD="test-pg-password",
-                   NUTRITION_POSTGRES_PASSWORD="test-nutrition-password")
+                   NUTRITION_POSTGRES_PASSWORD="test-nutrition-password",
+                   DEV_SSH_PUBLIC_KEYS="ssh-ed25519 AAAA test")
         result = subprocess.run(
             ["docker", "compose", "--env-file", ".env.sample",
              "-f", "compose.single.yml" if host == "single" else f"docker-compose.{host}.yml",
@@ -90,7 +91,10 @@ class ComposeConfigTests(unittest.TestCase):
                 self.assertEqual(services["beszel-agent"]["network_mode"], "host")
                 self.assertNotIn("networks", services["beszel-agent"])
                 for name, service in services.items():
-                    if name != "beszel-agent":
+                    if name == "dev":
+                        # dev runs agent code: its own network, never the shared proxy one.
+                        self.assertEqual(set(service["networks"]), {"dev_net"}, name)
+                    elif name != "beszel-agent":
                         self.assertEqual(set(service["networks"]), {"caddy_net"}, name)
 
     def test_northcom_reuses_caddy_with_correct_paths_and_upstreams(self):
@@ -172,7 +176,8 @@ class ComposeConfigTests(unittest.TestCase):
 
     def test_eastcom_uses_only_its_own_tailscale_ip(self):
         config = self.config("eastcom")
-        self.assertEqual(set(config["services"]), {"pihole", "beszel-agent", "status-agent"})
+        self.assertEqual(set(config["services"]),
+                         {"pihole", "beszel-agent", "status-agent", "dev"})
         pihole = config["services"]["pihole"]
         self.assertEqual(pihole["environment"]["FTLCONF_dns_listeningMode"], "ALL")
         self.assertEqual(
