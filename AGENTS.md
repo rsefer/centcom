@@ -25,6 +25,9 @@ This document serves as a guide to leveraging agents for working within this rep
 - Never pass a secret as `VALUE=`; leave it out so the script prompts for it.
 - Add any new key to `.env.sample` too.
 
+## Host diagram
+- README.md shows the hosts and what each runs, generated from `services.toml` and the `docker-compose.<host>.yml` files. After changing hosts, services or compose files, run `make diagram` and commit the README; `make test` fails when it is stale. Do not edit the diagram by hand.
+
 ## What you need from me
 - End every turn where you're blocked on me, or where the next step needs me, with a short
 "**What I need from you**" section. Numbered, one concrete action per item: exactly what to do, where (which site, app, file or person), and what to send back. e.g. "Log into CommBank NetBank and export Jan to Jun 2026 as CSV, then drop it in 'inbox/'", not "I need the bank data'.

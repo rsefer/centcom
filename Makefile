@@ -2,7 +2,7 @@
 
 ENV_SYNC_HOSTS := all
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -78,6 +78,9 @@ policy-check: ## Validate tailscale/policy.hujson and run its tests server-side 
 
 policy-apply: ## Replace the live Tailscale policy with tailscale/policy.hujson (shows diff, asks first)
 	python3 scripts/tailscale-policy.py apply
+
+diagram: ## Redraw the host diagram in README.md from services.toml and the Compose files (CHECK=1 only verifies)
+	python3 scripts/diagram.py $(if $(CHECK),--check)
 
 generate: ## Regenerate routes, Compose bindings, environment files and dashboard services
 	python3 scripts/services.py generate
