@@ -1,9 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { backupStatus } from './backup-status.js';
-import { diskStatus } from './disk-status.js';
-import { drillStatus } from './drill-status.js';
 import { dnsSummary } from './dns-status.js';
-import { selfHealStatus } from './selfheal-status.js';
+import { hostRows, problemCount } from './host-rows.js';
 import { serviceDot } from './service-dot.js';
 import { statusSummary } from './status-summary.js';
 import './service-grid.css';
@@ -133,105 +130,104 @@ function useApplicationStatus() {
 	return result;
 }
 
-function StatusCard({ host, data, error }) {
-	const backup = backupStatus(data?.backup);
-	const drill = drillStatus(data?.drill);
-	const disk = diskStatus(data?.disk);
-	const selfheal = selfHealStatus(data?.selfheal);
+const BADGE_COLORS = { ok: 'green', warn: 'amber', bad: 'red', unknown: 'gray' };
 
+function StatusCard({ host, data, error }) {
+	const rows = error ? [] : hostRows(data);
 	return (
 		<Card size="2">
 			<Flex justify="between" align="center" gap="2">
-				<Text weight="medium">{host}</Text>
+				<Heading as="h3" size="3">{host}</Heading>
 				<Badge color={error ? 'red' : 'green'}>{error ? 'Agent unreachable' : 'Agent reachable'}</Badge>
 			</Flex>
 			{error ? (
-				<Text as="p" size="2" color="gray" mt="2">Status unavailable: {error}</Text>
+				<Text as="p" size="2" color="gray" mt="3">Status unavailable: {error}</Text>
 			) : (
-				<Flex direction="column" gap="1" mt="2">
-					<Flex align="center" gap="2" wrap="wrap">
-						<Text size="2">Last backup: {backup.detail}</Text>
-						<Badge color={backup.state === 'overdue' ? 'red' : backup.state === 'current' ? 'green' : 'amber'}>
-							{backup.state === 'overdue' ? 'Overdue (>48h)' : backup.state === 'current' ? 'Current' : 'Unknown'}
-						</Badge>
-					</Flex>
-					<Flex align="center" gap="2" wrap="wrap">
-						<Text size="2">Restore drill: {drill.detail}</Text>
-						<Badge color={drill.state === 'current' ? 'green' : drill.state === 'unknown' ? 'amber' : 'red'}>
-							{drill.state === 'current' ? 'Passing' : drill.state === 'overdue' ? 'Overdue (>45d)' : drill.state === 'failed' ? 'Failed' : 'Unknown'}
-						</Badge>
-					</Flex>
-					<Flex align="center" gap="2" wrap="wrap">
-						<Text size="2">Disk: {disk.detail}</Text>
-						<Badge color={disk.state === 'high' ? 'red' : disk.state === 'ok' ? 'green' : 'amber'}>
-							{disk.state === 'high' ? 'Nearly full' : disk.state === 'ok' ? 'OK' : 'Unknown'}
-						</Badge>
-					</Flex>
-					<Flex align="center" gap="2" wrap="wrap">
-						<Text size="2">Self-heal: {selfheal.detail}</Text>
-						<Badge color={selfheal.state === 'attention' ? 'red' : selfheal.state === 'ok' ? 'green' : 'amber'}>
-							{selfheal.state === 'attention' ? 'Needs attention' : selfheal.state === 'ok' ? 'Stable' : selfheal.state === 'rebooted' ? 'Rebooted <24h' : 'Unknown'}
-						</Badge>
-					</Flex>
-					{selfheal.events.slice(-3).map((line) => (
-						<Text key={line} size="1" color="gray" style={{ fontFamily: 'monospace' }}>{line}</Text>
+				<Box mt="2">
+					{rows.map(({ key, label, detail, state, badge, events }) => (
+						<div key={key} className="status-row">
+							<Flex justify="between" align="center" gap="2">
+								<Text size="2" weight="medium">{label}</Text>
+								<Badge color={BADGE_COLORS[state]} size="1">{badge}</Badge>
+							</Flex>
+							<Text as="p" size="1" color={state === 'bad' ? 'red' : 'gray'}>{detail}</Text>
+							{events?.length > 0 && (
+								<Text as="p" size="1" color="gray" className="status-events">{events.join('\n')}</Text>
+							)}
+						</div>
 					))}
-					{Object.entries(data.dns).map(([name, result]) => (
-						<Text key={name} size="2">
-							{name === 'primary' ? 'Primary' : 'Secondary'} DNS: {result.ok ? `responding${result.proxy ? ` (${result.proxy} proxy)` : ''}` : `failed (${result.error})`}
-						</Text>
-					))}
-				</Flex>
+				</Box>
 			)}
 		</Card>
 	);
 }
 
-function OperationalStatus({ status, applicationStatus }) {
+function Checked({ at, pending }) {
 	return (
-		<Box mt="7">
-			<Flex justify="between" align="center" wrap="wrap" gap="2" mb="3">
-				<Heading as="h2" size="5">Live status</Heading>
+		<Text size="1" color="gray">
+			{at ? `Checked ${at.toLocaleTimeString()}` : pending}
+		</Text>
+	);
+}
+
+function OperationalStatus({ status, applicationStatus }) {
+	const { problems, ready } = problemCount(status, applicationStatus, STATUS_SERVICES);
+	const applications = SERVICES.filter(({ service }) => service);
+	return (
+		<Box mt="4">
+			<Flex justify="between" align="center" wrap="wrap" gap="2">
+				<Heading as="h2" size="6">Live status</Heading>
 				<Link href={serviceHref({ service: 'beszel' })} size="2">Host metrics in Beszel</Link>
 			</Flex>
-			<Text as="p" size="2" color="gray" mb="3">
-				{status ? `Hosts checked ${status.checkedAt.toLocaleTimeString()}; refreshes every 30 seconds.` : 'Checking hosts...'}
-			</Text>
-			<Text as="p" size="2" color="gray" mb="3">
-				Agent reachability does not indicate application health.
-			</Text>
+			<Flex align="center" gap="2" mt="2" mb="5" wrap="wrap">
+				<Badge color={!ready && problems === 0 ? 'gray' : problems ? 'red' : 'green'} size="2">
+					{!ready && problems === 0 ? 'Checking' : problems ? `${problems} ${problems === 1 ? 'problem' : 'problems'}` : 'All normal'}
+				</Badge>
+				<Text size="1" color="gray">Refreshes every 30 seconds</Text>
+			</Flex>
+
+			<Flex justify="between" align="baseline" gap="2" mb="2">
+				<Heading as="h3" size="4">Hosts</Heading>
+				<Checked at={status?.checkedAt} pending="Checking hosts..." />
+			</Flex>
 			{status && (
 				<Grid columns={{ initial: '1', md: '3' }} gap="3">
 					{status.hosts.map((host) => <StatusCard key={host.host} {...host} />)}
 				</Grid>
 			)}
-			<Heading as="h3" size="4" mt="5" mb="2">Application reachability</Heading>
-			<Text as="p" size="2" color="gray" mb="3">
-				HTTPS responses are checked through the active proxy. Reachable does not guarantee application health.
-				{applicationStatus && ` Checked ${applicationStatus.checkedAt.toLocaleTimeString()}; refreshes every 30 seconds.`}
-			</Text>
-			{!applicationStatus ? (
-				<Text size="2" color="gray">Checking applications...</Text>
-			) : applicationStatus.error ? (
+
+			<Flex justify="between" align="baseline" gap="2" mt="6" mb="2">
+				<Heading as="h3" size="4">Applications</Heading>
+				<Checked at={applicationStatus?.checkedAt} pending="Checking applications..." />
+			</Flex>
+			{applicationStatus?.error ? (
 				<Text size="2" color="red">Application checks unavailable: {applicationStatus.error}</Text>
 			) : (
-				<Grid columns={{ initial: '1', sm: '2', md: '3' }} gap="2">
-					{SERVICES.filter(({ service }) => service).map(({ title, service }) => {
-						const result = applicationStatus.applications[service];
-						return (
-							<Card key={service} size="1">
-								<Flex justify="between" align="center" gap="2">
-									<Text size="2">{title}</Text>
-									<Badge color={!result ? 'amber' : result.ok ? 'green' : 'red'}>
-										{!result ? 'Unknown' : result.ok ? `Reachable (HTTP ${result.status})` : 'Check failed'}
-									</Badge>
-								</Flex>
-								{result && !result.ok && <Text as="p" size="1" color="red" mt="1">{result.error}</Text>}
-							</Card>
-						);
-					})}
-				</Grid>
+				<Card size="2">
+					<Grid columns={{ initial: '1', sm: '2', md: '3' }} gapX="6" gapY="1">
+						{applications.map(({ title, service }) => {
+							const result = applicationStatus?.applications[service];
+							const state = !result ? 'unknown' : result.ok ? 'ok' : 'down';
+							return (
+								<div key={service} className="status-row status-app">
+									<Flex align="center" gap="2">
+										<StatusDot state={state} label={result ? (result.ok ? 'Reachable' : 'Check failed') : 'Unknown'} />
+										<Text size="2" style={{ flex: 1 }}>{title}</Text>
+										<Text size="1" color={result && !result.ok ? 'red' : 'gray'}>
+											{!result ? '...' : result.ok ? `HTTP ${result.status}` : 'Failed'}
+										</Text>
+									</Flex>
+									{result && !result.ok && <Text as="p" size="1" color="red">{result.error}</Text>}
+								</div>
+							);
+						})}
+					</Grid>
+				</Card>
 			)}
+			<Text as="p" size="1" color="gray" mt="4">
+				Hosts are checked through their status agents. An application is reachable when its HTTPS URL answers
+				through the active proxy (redirects and sign-in prompts count); that does not prove it is healthy.
+			</Text>
 		</Box>
 	);
 }
@@ -293,8 +289,8 @@ function ServiceCard({ item, summary, applicationStatus }) {
 	const dot = serviceDot(applicationStatus, item.service);
 	return (
 		<Card asChild size="2">
-			<a href={serviceHref(item)} style={{ textDecoration: 'none' }}>
-				<Flex align="center" justify="between" gap="3">
+			<a href={serviceHref(item)} style={{ textDecoration: 'none', display: 'flex', alignItems: 'center' }}>
+				<Flex align="center" justify="between" gap="3" style={{ flex: 1 }}>
 					<Flex align="center" gap="3">
 						<ServiceIcon icon={item.icon} title={item.title} />
 						<Flex direction="column" gap="1">
@@ -401,7 +397,7 @@ export default function App() {
 			radius="medium"
 		>
 			<Box minHeight="100dvh" py="7" px="4" style={{ background: 'var(--gray-2)' }}>
-				<Container size="3">
+				<Container size="4">
 					<Heading as="h1" size="8" align="center" mb="3">CENTCOM</Heading>
 					<DnsStrip status={status} />
 					{isStatusPage ? (
@@ -415,7 +411,7 @@ export default function App() {
 								<Fragment key={title}>
 									{index > 0 && <Separator size="4" my="5" style={{ width: '100%' }} />}
 									<Heading as="h2" size="1" color="gray" mb="3" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>{title}</Heading>
-									<Grid className="service-grid" columns={{ initial: '1', sm: '2' }} gap="3">
+									<Grid className="service-grid" columns={{ initial: '1', sm: '2', md: '3' }} gap="3">
 										{items.map((item) => (
 											<ServiceCard key={item.title} item={item} summary={summary} applicationStatus={applicationStatus} />
 										))}

@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { hostRows, problemCount } from './host-rows.js';
+
+const now = Date.parse('2026-12-18T12:00:00Z');
+const hour = 60 * 60 * 1000;
+const healthy = () => ({
+	backup: { last_success: new Date(now - hour).toISOString(), offsite: true },
+	drill: { ok: true, ok_time: new Date(now - hour).toISOString() },
+	disk: { percent: 40, free_bytes: 30e9 },
+	selfheal: { uptime_seconds: 5 * 86400, events: ['a', 'b', 'c', 'd'] },
+	dns: { primary: { ok: true, proxy: 'primary' }, secondary: { ok: true } },
+});
+const byKey = (rows) => Object.fromEntries(rows.map((r) => [r.key, r]));
+
+test('a healthy host has a row per check, all ok, in a fixed order', () => {
+	const rows = hostRows(healthy(), now);
+	assert.deepEqual(rows.map((r) => r.key), ['backup', 'drill', 'disk', 'selfheal', 'dns-primary', 'dns-secondary']);
+	assert.ok(rows.every((r) => r.state === 'ok'));
+	assert.equal(byKey(rows)['dns-primary'].detail, 'Responding, primary proxy');
+	assert.equal(byKey(rows)['dns-secondary'].detail, 'Responding');
+});
+
+test('keeps the last three self-heal events and flags a recent reboot as a warning', () => {
+	const data = healthy();
+	data.selfheal.uptime_seconds = 600;
+	const selfheal = byKey(hostRows(data, now)).selfheal;
+	assert.deepEqual(selfheal.events, ['b', 'c', 'd']);
+	assert.equal(selfheal.state, 'warn');
+});
+
+test('maps overdue, failed, full and failing checks to bad', () => {
+	const data = healthy();
+	data.backup.last_success = new Date(now - 49 * hour).toISOString();
+	data.drill.ok = false;
+	data.disk.percent = 90;
+	data.dns.secondary = { ok: false, error: 'timeout' };
+	const rows = byKey(hostRows(data, now));
+	assert.deepEqual(['backup', 'drill', 'disk', 'dns-secondary'].map((k) => rows[k].state), ['bad', 'bad', 'bad', 'bad']);
+	assert.equal(rows['dns-secondary'].detail, 'timeout');
+});
+
+test('missing data is unknown, never an error', () => {
+	const rows = hostRows({}, now);
+	assert.deepEqual(rows.map((r) => r.key), ['backup', 'drill', 'disk', 'selfheal']);
+	assert.ok(rows.every((r) => r.state === 'unknown'));
+});
+
+test('counts bad rows, unreachable hosts and failing applications', () => {
+	const bad = healthy();
+	bad.disk.percent = 95;
+	const status = { hosts: [{ host: 'a', data: healthy() }, { host: 'b', data: bad }, { host: 'c', error: 'timeout' }] };
+	const applications = { applications: { rss: { ok: true }, go: { ok: false }, ha: undefined } };
+	assert.deepEqual(problemCount(status, applications, ['rss', 'go', 'ha'], now), { problems: 3, ready: true });
+});
+
+test('is not ready until both checks answered, and an unavailable application check is one problem', () => {
+	const status = { hosts: [{ host: 'a', data: healthy() }] };
+	assert.deepEqual(problemCount(status, null, [], now), { problems: 0, ready: false });
+	assert.deepEqual(problemCount(null, { error: 'HTTP 500' }, [], now), { problems: 1, ready: false });
+	assert.deepEqual(problemCount(status, { error: 'HTTP 500' }, [], now), { problems: 1, ready: true });
+});

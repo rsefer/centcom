@@ -1,3 +1,38 @@
-.service-grid > :last-child:nth-child(odd) {
-	grid-column: 1 / -1;
+/* With two columns, an odd last card spans the row. At three columns it stays one card wide. */
+@media (min-width: 520px) and (max-width: 767px) {
+	.service-grid > :last-child:nth-child(odd) {
+		grid-column: 1 / -1;
+	}
+}
+
+/* Live status: one row per check, separated by a hairline. */
+.status-row {
+	padding: var(--space-2) 0;
+	border-top: 1px solid var(--gray-a4);
+}
+
+.status-row:first-child {
+	border-top: 0;
+	padding-top: 0;
+}
+
+.status-row p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* Rows that share a grid row get their own rule only when stacked in one column. */
+.status-app {
+	border-top: 0;
+	padding: var(--space-1) 0;
+}
+
+.status-events {
+	margin-top: var(--space-1);
+	padding: var(--space-1) var(--space-2);
+	border-radius: var(--radius-2);
+	background: var(--gray-a3);
+	font-family: var(--code-font-family);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }

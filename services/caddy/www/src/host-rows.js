@@ -1,0 +1,56 @@
+import { backupStatus } from './backup-status.js';
+import { diskStatus } from './disk-status.js';
+import { drillStatus } from './drill-status.js';
+import { selfHealStatus } from './selfheal-status.js';
+
+// One row per thing a host's status card shows. `state` is ok, warn, bad or unknown;
+// `badge` is the short word shown beside the label.
+const BACKUP = { current: ['ok', 'Current'], overdue: ['bad', 'Overdue'], unknown: ['unknown', 'Unknown'] };
+const DRILL = { current: ['ok', 'Passing'], overdue: ['bad', 'Overdue'], failed: ['bad', 'Failed'], unknown: ['unknown', 'Unknown'] };
+const DISK = { ok: ['ok', 'OK'], high: ['bad', 'Nearly full'], unknown: ['unknown', 'Unknown'] };
+const SELFHEAL = {
+	ok: ['ok', 'Stable'],
+	rebooted: ['warn', 'Rebooted <24h'],
+	attention: ['bad', 'Needs attention'],
+	unknown: ['unknown', 'Unknown'],
+};
+const DNS_NAMES = { primary: 'Primary DNS', secondary: 'Secondary DNS' };
+
+function row(key, label, { detail, state: name }, table, extra) {
+	const [state, badge] = table[name];
+	return { key, label, detail, state, badge, ...extra };
+}
+
+export function hostRows(data, now = Date.now()) {
+	const selfheal = selfHealStatus(data?.selfheal);
+	const rows = [
+		row('backup', 'Backup', backupStatus(data?.backup, now), BACKUP),
+		row('drill', 'Restore drill', drillStatus(data?.drill, now), DRILL),
+		row('disk', 'Disk', diskStatus(data?.disk), DISK),
+		row('selfheal', 'Self-heal', selfheal, SELFHEAL, { events: selfheal.events.slice(-3) }),
+	];
+	for (const [name, result] of Object.entries(data?.dns ?? {})) {
+		rows.push({
+			key: `dns-${name}`,
+			label: DNS_NAMES[name] ?? name,
+			detail: result.ok ? `Responding${result.proxy ? `, ${result.proxy} proxy` : ''}` : result.error ?? 'Failed',
+			state: result.ok ? 'ok' : 'bad',
+			badge: result.ok ? 'OK' : 'Failed',
+		});
+	}
+	return rows;
+}
+
+// Counts what is wrong across the page. `ready` is false until both checks have answered once.
+export function problemCount(status, applicationStatus, services, now = Date.now()) {
+	let problems = 0;
+	for (const { error, data } of status?.hosts ?? []) {
+		problems += error ? 1 : hostRows(data, now).filter(({ state }) => state === 'bad').length;
+	}
+	if (applicationStatus?.error) {
+		problems += 1;
+	} else if (applicationStatus) {
+		problems += services.filter((service) => applicationStatus.applications[service]?.ok === false).length;
+	}
+	return { problems, ready: Boolean(status && applicationStatus) };
+}
