@@ -80,7 +80,7 @@ def sync(args):
     known = envlib.hosts()
     targets = envlib.resolve_targets(args.host, known)
     patience = args.ask_after if args.ask_after and interactive() else None
-    op = envlib.OnePassword(patience=patience, ask=ask_to_wait)
+    op = envlib.OnePassword(patience=patience, ask=ask_to_wait, read_only=True)
     try:
         wanted = desired(op, targets)
     except envlib.OnePasswordSkipped:
@@ -196,7 +196,7 @@ def import_files(args):
 
 def render(args):
     host = envlib.resolve_targets(args.host, envlib.hosts())[0]
-    op = envlib.OnePassword()
+    op = envlib.OnePassword(read_only=True)
     try:
         values = envlib.environment_values(op, host)
         if args.bootstrap:

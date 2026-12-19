@@ -12,7 +12,8 @@ import json, os, sys, time
 time.sleep(float(os.environ.get("FAKE_OP_DELAY", "0")))
 state_path = os.environ["FAKE_OP_STATE"]
 state = json.load(open(state_path))
-state.setdefault("calls", []).append({"args": sys.argv[1:], "account": os.environ.get("OP_ACCOUNT")})
+state.setdefault("calls", []).append({"args": sys.argv[1:], "account": os.environ.get("OP_ACCOUNT"),
+                                     "token": os.environ.get("OP_SERVICE_ACCOUNT_TOKEN")})
 args = sys.argv[1:]
 assert args[0] == "environment", args
 def save():
@@ -71,6 +72,8 @@ class FakeOp(unittest.TestCase):
             self.enterContext(unittest.mock.patch.dict(os.environ, {key: value}))
         self.enterContext(unittest.mock.patch.dict(os.environ))
         os.environ.pop("OP_ACCOUNT", None)
+        os.environ.pop("OP_SERVICE_ACCOUNT_TOKEN", None)
+        os.environ["CENTCOM_OP_TOKEN_SERVICE"] = ""  # never read the real Keychain
 
     def op_state(self):
         return json.loads(self.state.read_text())

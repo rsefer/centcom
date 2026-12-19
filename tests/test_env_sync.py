@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from op_fixture import FakeOp  # noqa: E402
-from test_env_set import HOSTS, Hosts, load  # noqa: E402
+from test_env_set import HOSTS, Hosts, envlib, load  # noqa: E402
 
 env_sync = load("env_sync", "env-sync.py")
 
@@ -23,6 +23,34 @@ class SyncTests(Hosts, FakeOp):
         self.assertEqual(self.env("southcom"), "HOST=southcom\nBOTH=mine\nONLY=x\nSHARED=s\n")
         self.assertEqual(self.env("northcom"), "HOST=northcom\nBOTH=shared\nSHARED=s\n")
         self.assertIn("northcom: 2 added, 0 replaced, 0 unchanged; added: BOTH, SHARED", out)
+
+    def tokens_used(self):
+        return {call["token"] for call in self.op_state()["calls"]}
+
+    def test_sync_reads_with_the_service_account_token_and_writes_without_it(self):
+        self.set_environment("CENTCOM", {"K": "v"})
+        os.environ["OP_SERVICE_ACCOUNT_TOKEN"] = "ops_test"
+        self.assertEqual(self.sync("--host", "southcom")[0], 0)
+        self.assertEqual(self.tokens_used(), {"ops_test"})
+        writer = envlib.OnePassword()
+        self.assertNotIn("OP_SERVICE_ACCOUNT_TOKEN", writer.environ)
+
+    def test_a_missing_token_falls_back_to_the_desktop_app(self):
+        self.set_environment("CENTCOM", {"K": "v"})
+        self.assertEqual(self.sync("--host", "southcom")[0], 0)
+        self.assertEqual(self.tokens_used(), {None})
+
+    def test_token_comes_from_the_keychain_item_on_macos(self):
+        found = unittest.mock.Mock(returncode=0, stdout="ops_keychain\n")
+        with patch.dict(os.environ, {"CENTCOM_OP_TOKEN_SERVICE": "svc"}), \
+             patch.object(envlib.sys, "platform", "darwin"), \
+             patch.object(envlib.subprocess, "run", return_value=found) as run:
+            self.assertEqual(envlib.service_account_token(), "ops_keychain")
+        self.assertEqual(run.call_args.args[0][:4], ["security", "find-generic-password", "-s", "svc"])
+        with patch.dict(os.environ, {"CENTCOM_OP_TOKEN_SERVICE": "svc"}), \
+             patch.object(envlib.sys, "platform", "darwin"), \
+             patch.object(envlib.subprocess, "run", return_value=unittest.mock.Mock(returncode=44, stdout="")):
+            self.assertIsNone(envlib.service_account_token())
 
     def slow_sync(self, answers, *extra, delay="0.6"):
         """A sync whose `op` takes `delay` seconds, run at a terminal that types `answers`."""

@@ -9,8 +9,9 @@ depend on it. Backups do not include the file: it is regenerated, never restored
 **This computer has no `.env`.** The few commands you run here that need a setting
 (`make policy-*`, `check-tailscale-dns`, `sync-tailscale-dns`, `check-services`,
 `dns-records`) read the Environments from 1Password when there is no file. Hosts always
-have the file, so they never ask 1Password. `op` must be signed in (the 1Password app's
-biometric unlock) for any of this.
+have the file, so they never ask 1Password. Reading needs no approval when this Mac has the
+[service account token](#service-account-token); otherwise `op` must be signed in (the
+1Password app's biometric unlock).
 
 ## The Environments
 
@@ -25,6 +26,27 @@ In the personal 1Password account (`my.1password.com`; set `OP_ACCOUNT` to use a
 Put a key only where it is used: a host's Environment holds what that host's services need,
 `CENTCOM local` what only your commands need, and `CENTCOM` what several hosts share.
 Edit them in the 1Password app (Developer > View Environments) or with `make env-set`.
+
+## Service account token
+
+Reads (`make deploy`, `make env-sync`, and the workstation commands above) sign in with a
+read-only 1Password service account, `centcom-deploy`, so they never wait for a Touch ID
+approval. It can read `CENTCOM`, the three host Environments and `CENTCOM local`, and cannot
+write. Its token lives in this Mac's login Keychain (item `centcom-op-service-account`),
+never in a file or the repo, and `envlib.py` reads it with `security`.
+
+- No token (a new Mac, or the item deleted): reads fall back to the 1Password app.
+- Writes (`env-set`, `env-unset`, `env-import`, `sync-tailscale-ips APPLY=1`) never use it
+  and always ask the app, because a service account cannot write to existing Environments.
+- A service account's Environments cannot change after creation. To add one, create a new
+  service account and replace the token (1Password > Developer > Directory > Infrastructure Secrets).
+- Set up or replace the token (it is shown once, so keep it in 1Password too):
+  `security add-generic-password -U -s centcom-op-service-account -a "$USER" -w`
+  (it prompts for the token). Remove it with `security delete-generic-password -s centcom-op-service-account`.
+- If the token is revoked or rate-limited (1,000 reads an hour) reads fail with the 1Password
+  error; delete the Keychain item to fall back to the app.
+- `OP_SERVICE_ACCOUNT_TOKEN` in the environment takes precedence, and `CENTCOM_OP_TOKEN_SERVICE=`
+  (empty) turns the Keychain lookup off.
 
 ## Changing a value
 

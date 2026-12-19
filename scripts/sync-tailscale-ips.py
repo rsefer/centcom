@@ -75,7 +75,7 @@ def publish(wanted, apply):
     """Set TAILSCALE_IP_<HOST> in the CENTCOM Environment (only reports unless `apply`).
 
     Returns what differs, as "KEY: old -> new" strings."""
-    op = envlib.OnePassword()
+    op = envlib.OnePassword(read_only=not apply)
     identifier = op.find(envlib.SHARED)
     if identifier is None and apply:
         raise envlib.OnePasswordError(
