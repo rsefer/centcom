@@ -1,6 +1,8 @@
 .DEFAULT_GOAL := help
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+ENV_SYNC_HOSTS := all,local
+
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -26,7 +28,8 @@ setup-cron: ## Install or verify the cron jobs
 reload: ## Pull, build, and restart the full stack (run on the Pi)
 	./scripts/reload.sh
 
-deploy: ## Deploy published GitHub changes to all hosts: make deploy [HOST=host] [BRANCH=main] [BACKUP=1]
+deploy: ## Sync .env from 1Password, then deploy published GitHub changes: make deploy [HOST=host] [BRANCH=main] [BACKUP=1] [SKIP_ENV_SYNC=1]
+	$(if $(SKIP_ENV_SYNC),@echo "Skipping the 1Password .env sync",python3 scripts/env-sync.py sync --host "$(or $(HOST),all)")
 	DEPLOY_BACKUP="$(BACKUP)" ./scripts/remote-deploy.sh "$(or $(HOST),all)" "$(or $(BRANCH),main)"
 
 rollback: ## Return hosts to their previous deploy (or a commit) without pulling images: make rollback [HOST=host] [BRANCH=main] [TO=commit]
@@ -38,12 +41,22 @@ check-hosts: ## Report drift between hosts (read-only): make check-hosts [HOST=h
 check-images: ## Report images behind their registry tag or upstream release (read-only): make check-images [HOST=host]
 	python3 scripts/check-images.py "$(or $(HOST),all)"
 
-sync-tailscale-ips: ## Update TAILSCALE_IP_* in every host's .env from tailscale (dry run unless APPLY=1)
+sync-tailscale-ips: ## Update TAILSCALE_IP_* in 1Password and every .env from tailscale (dry run unless APPLY=1)
 	python3 scripts/sync-tailscale-ips.py $(if $(APPLY),--apply)
 
-env-set: ## Set one .env entry on hosts, warning when it replaces one: make env-set KEY=NAME HOST=all|local|<host>[,<host>] [VALUE=x] [DRY_RUN=1]
-	@test -n "$(KEY)" -a -n "$(HOST)" || { echo "Usage: make env-set KEY=NAME HOST=all|local|<host>[,<host>] [VALUE=x] [DRY_RUN=1]" >&2; exit 2; }
-	python3 scripts/env-set.py "$(KEY)" --host "$(HOST)" $(if $(filter-out undefined,$(origin VALUE)),--value "$(VALUE)") $(if $(DRY_RUN),--dry-run) $(if $(SHOW),--show)
+env-set: ## Set one .env entry in 1Password and sync it, warning when it replaces one: make env-set KEY=NAME HOST=all|local|<host>[,<host>] [VALUE=x] [DRY_RUN=1] [DIRECT=1]
+	@test -n "$(KEY)" -a -n "$(HOST)" || { echo "Usage: make env-set KEY=NAME HOST=all|local|<host>[,<host>] [VALUE=x] [DRY_RUN=1] [DIRECT=1]" >&2; exit 2; }
+	python3 scripts/env-set.py "$(KEY)" --host "$(HOST)" $(if $(filter-out undefined,$(origin VALUE)),--value "$(VALUE)") $(if $(DRY_RUN),--dry-run) $(if $(SHOW),--show) $(if $(DIRECT),--direct)
+
+env-unset: ## Remove .env entries from 1Password and the files: make env-unset KEY=NAME[,NAME] HOST=all|local|<host>[,<host>] [DRY_RUN=1] [DIRECT=1]
+	@test -n "$(KEY)" -a -n "$(HOST)" || { echo "Usage: make env-unset KEY=NAME[,NAME] HOST=all|local|<host>[,<host>] [DRY_RUN=1] [DIRECT=1]" >&2; exit 2; }
+	python3 scripts/env-set.py "$(KEY)" --host "$(HOST)" --unset $(if $(DRY_RUN),--dry-run) $(if $(DIRECT),--direct)
+
+env-sync: ## Write the 1Password Environments into every .env: make env-sync [HOST=all,local] [DRY_RUN=1]
+	python3 scripts/env-sync.py sync --host "$(or $(HOST),$(ENV_SYNC_HOSTS))" $(if $(DRY_RUN),--dry-run) $(if $(SHOW),--show)
+
+env-import: ## Fill the 1Password Environments from the current .env files (dry run unless APPLY=1)
+	python3 scripts/env-sync.py import $(if $(APPLY),--apply)
 
 check-tailscale-dns: ## Check Tailscale DNS nameservers and override setting via the API (read-only)
 	python3 scripts/check-tailscale-dns.py $(if $(OVERRIDE),--override $(OVERRIDE))

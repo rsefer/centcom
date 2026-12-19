@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Set one KEY=value entry in the .env of one host, several hosts or all of them.
+"""Set one KEY=value entry for one host, several hosts or all of them.
 
 Usage: scripts/env-set.py KEY --host all|local|NAME[,NAME...] [--value VALUE]
-                          [--dry-run] [--show] [--user USER]
+                          [--dry-run] [--show] [--user USER] [--direct]
+       scripts/env-set.py KEY[,KEY...] --host ... --unset [--dry-run] [--user USER] [--direct]
 
 Targets (--host is required, so a typo never writes to every host):
   all    every host in services.toml, reached as <host>.local
@@ -10,201 +11,181 @@ Targets (--host is required, so a typo never writes to every host):
   local  the .env in this checkout (the copy `make new-host` hands to new Pis)
 Combine them with commas, e.g. `--host all,local`.
 
+1Password holds the values. `all` sets KEY in the shared Environment (CENTCOM); a host
+name or `local` sets it in that target's own Environment ("CENTCOM <name>"), which wins
+over the shared one. The script then runs the sync (scripts/env-sync.py) for those
+targets, so the files follow. With --direct it skips 1Password and edits the files over
+SSH; the next env-sync reverts that, so use it only when 1Password is out of reach.
+
+--unset removes the key(s) instead: from the Environment the --host names (all = the
+shared one) and from the targets' files, which sync never does on its own. A key still
+supplied by another Environment (shared, after removing a host's own) stays.
+
 The value is prompted for without echo, or read from stdin when it is piped, so a
 secret stays out of shell history and `ps`. `--value` is there for non-secrets.
 
-A key that is already set is replaced, with a warning; the old and new value are only
-printed as lengths unless you pass --show. Duplicate KEY= lines collapse into one.
-Nothing is written until every target has been read, so an unreachable host stops the
-run with all files untouched. The previous file is kept as .env.bak next to a local
-.env and as ~/.centcom-env.bak on a host (outside the checkout, so it never makes the
-deploy preflight see a dirty tree), mode 600. Values are written raw, with no quoting,
-because `docker run --env-file` and scripts/backup.sh read them as they are.
-
-Run `make deploy` afterwards for a change that containers need to pick up.
+A key that is already set is replaced, with a warning; old and new values are only
+printed as lengths unless you pass --show. See scripts/env-sync.py for how files are
+written (atomic, mode 600, previous file kept) and docs/environment.md.
 """
 import argparse
 import getpass
 import importlib.util
-import os
-import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("centcom_services", ROOT / "scripts" / "services.py")
-registry = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(registry)
-
-KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
-REMOTE_ENV = "~/centcom/.env"
-# Atomic replace on a host: stage next to .env, keep the old file outside the checkout.
-REMOTE_WRITE = ("set -e; cd ~/centcom; umask 077; trap 'rm -f .env.new' EXIT; "
-                "cat > .env.new; "
-                "if [ -f .env ]; then cp .env ~/.centcom-env.bak; chmod 600 ~/.centcom-env.bak; fi; "
-                "mv .env.new .env")
-
-
-def hosts():
-    return sorted(registry.load(ROOT / "services.toml")["hosts"])
-
-
-def resolve_targets(spec_text, known):
-    """Expand a --host value into an ordered list of unique targets."""
-    targets = []
-    for name in (part.strip() for part in spec_text.split(",")):
-        names = known if name == "all" else [name]
-        for item in names:
-            if item != "local" and item not in known:
-                raise SystemExit(f"unknown host '{item}'; use all, local or one of: {', '.join(known)}")
-            if item not in targets:
-                targets.append(item)
-    if not targets:
-        raise SystemExit("--host needs all, local or a host name")
-    return targets
-
-
-def update(text, key, value):
-    """Return (new_text, active_values_before). Replaces the first `key=` line, drops repeats."""
-    lines = text.splitlines()
-    old, out = [], []
-    for line in lines:
-        if line.startswith(f"{key}="):
-            old.append(line[len(key) + 1:])
-            if len(old) > 1:
-                continue
-            line = f"{key}={value}"
-        out.append(line)
-    if not old:
-        out.append(f"{key}={value}")
-    return "\n".join(out) + "\n", old
-
-
-def describe(old, value, show):
-    """The one-line outcome for a target, and whether it needs a write."""
-    if not old:
-        return "added", True
-    if len(old) == 1 and old[0] == value:
-        return "unchanged", False
-    shown = (f"'{old[-1]}' -> '{value}'" if show
-             else f"old value {len(old[-1])} chars, new {len(value)} chars")
-    extra = f"; collapsing {len(old)} duplicate lines" if len(old) > 1 else ""
-    return f"WARNING already set ({shown}); replacing{extra}", True
-
-
-class Local:
-    name = "local"
-
-    def __init__(self):
-        self.path = ROOT / ".env"
-
-    def read(self):
-        if not self.path.exists():
-            raise OSError(f"{self.path} does not exist; copy .env.sample to .env first")
-        return self.path.read_text()
-
-    def write(self, text):
-        backup = self.path.with_name(".env.bak")
-        backup.touch(mode=0o600)
-        backup.chmod(0o600)
-        backup.write_text(self.path.read_text())
-        handle, temp = tempfile.mkstemp(prefix=".env.", dir=self.path.parent)
-        try:
-            with os.fdopen(handle, "w") as out:
-                out.write(text)
-            os.chmod(temp, 0o600)
-            os.replace(temp, self.path)
-        finally:
-            if os.path.exists(temp):
-                os.unlink(temp)
-
-
-class Remote:
-    def __init__(self, name, user):
-        self.name = name
-        self.destination = f"{user + '@' if user else ''}{name}.local"
-
-    def ssh(self, command, stdin=None):
-        return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                               self.destination, command],
-                              input=stdin, capture_output=True, text=True)
-
-    def read(self):
-        result = self.ssh(f"cat {REMOTE_ENV}")
-        if result.returncode:
-            raise OSError(result.stderr.strip().splitlines()[-1] if result.stderr.strip()
-                          else "ssh failed")
-        return result.stdout
-
-    def write(self, text):
-        result = self.ssh(REMOTE_WRITE, stdin=text)
-        if result.returncode:
-            raise OSError(result.stderr.strip() or "write failed")
+HERE = Path(__file__).resolve().parent
+if "envlib" not in sys.modules:
+    _spec = importlib.util.spec_from_file_location("envlib", HERE / "envlib.py")
+    sys.modules["envlib"] = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(sys.modules["envlib"])
+envlib = sys.modules["envlib"]
 
 
 def read_value(args):
     if args.value is not None:
         return args.value
     if sys.stdin.isatty():
-        value = getpass.getpass(f"Value for {args.key} (hidden; empty sets it blank): ")
-    else:
-        value = sys.stdin.readline().rstrip("\r\n")
-    return value
+        return getpass.getpass(f"Value for {args.key} (hidden; empty sets it blank): ")
+    return sys.stdin.readline().rstrip("\r\n")
+
+
+def direct(args, names, value):
+    """Edit the files themselves, without 1Password."""
+    plans, failed = [], False
+    for target in envlib.make_targets(names, args.user):
+        try:
+            new, old = envlib.update(target.read(), args.key, value)
+        except OSError as error:
+            print(f"{target.name}: SKIPPED ({error})", file=sys.stderr)
+            failed = True
+            continue
+        outcome, changed = envlib.describe(old, value, args.show)
+        print(f"{target.name}: {outcome}")
+        plans.append((target, new, changed))
+    if failed:
+        print("Nothing was written: fix the hosts above, or leave them out with --host.",
+              file=sys.stderr)
+        return 1
+    print("Written straight to the files; `make env-sync` will put the 1Password values back.")
+    return envlib.commit(plans, args.dry_run, "Redeploy for containers to pick it up: make deploy")
+
+
+def environments_to_set(spec_text):
+    """The Environment names to write: the shared one for `all`, else one per named target."""
+    names = []
+    for part in (p.strip().removesuffix(".local") for p in spec_text.split(",")):
+        name = envlib.SHARED if part == "all" else envlib.environment_name(part)
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def via_1password(args, targets, value):
+    op = envlib.OnePassword()
+    try:
+        for name in environments_to_set(args.host):
+            identifier = op.find(name)
+            if identifier is None and not args.dry_run:
+                identifier = op.create(name)
+            existing = op.secrets(identifier) if identifier else {}
+            old = [existing[args.key]] if args.key in existing else []
+            outcome, changed = envlib.describe(old, value, args.show)
+            print(f"1Password '{name}': {outcome}")
+            if changed and not args.dry_run:
+                op.set(identifier, args.key, value, bool(old))
+        if "all" in [p.strip() for p in args.host.split(",")]:
+            for host in envlib.hosts():
+                other = op.find(envlib.environment_name(host))
+                if other and args.key in op.secrets(other):
+                    print(f"note: '{envlib.environment_name(host)}' sets {args.key} itself, so "
+                          f"{host} keeps that value, not the shared one")
+    except envlib.OnePasswordError as error:
+        print(f"1Password: {error}", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print(f"Dry run: nothing written. Then it would sync: {', '.join(targets)}")
+        return 0
+    return load_sync().main(["sync", "--host", ",".join(targets)]
+                       + (["--show"] if args.show else [])
+                       + (["--user", args.user] if args.user else []))
+
+
+def unset(args, targets, keys):
+    """Remove `keys` from the named Environments, then from the files that no longer get them."""
+    wanted = None
+    if not args.direct:
+        op = envlib.OnePassword()
+        try:
+            for name in environments_to_set(args.host):
+                identifier = op.find(name)
+                present = [k for k in keys if identifier and k in op.secrets(identifier)]
+                print(f"1Password '{name}': " + (f"removing {', '.join(present)}" if present
+                                                  else "nothing to remove"))
+                for key in present:
+                    if not args.dry_run:
+                        op.delete(identifier, key)
+            module = load_sync()
+            wanted = module.desired(op, targets) if not args.dry_run else None
+        except envlib.OnePasswordError as error:
+            print(f"1Password: {error}", file=sys.stderr)
+            return 1
+    plans, failed = [], False
+    for target in envlib.make_targets(targets, args.user):
+        try:
+            text = target.read()
+        except OSError as error:
+            print(f"{target.name}: SKIPPED ({error})", file=sys.stderr)
+            failed = True
+            continue
+        gone = [k for k in keys if wanted is None or k not in wanted[target.name]]
+        new, found = envlib.remove(text, gone)
+        print(f"{target.name}: " + (f"removing {', '.join(found)}" if found else "nothing to remove"))
+        for key, value in (wanted or {}).get(target.name, {}).items():
+            if envlib.managed(key, value):
+                # a key another Environment still supplies takes that value, in the same write
+                new, _ = envlib.update(new, key, value)
+        plans.append((target, new, new != text))
+    if failed:
+        print("No file was changed: fix the hosts above, or leave them out with --host.",
+              file=sys.stderr)
+        return 1
+    if args.dry_run and not args.direct:
+        print("(A dry run assumes no other Environment still supplies a key; the real run keeps "
+              "any that does.)")
+    return envlib.commit(plans, args.dry_run, "Redeploy for containers to pick it up: make deploy")
+
+
+def load_sync():
+    return envlib.load_script("env-sync.py")
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Set one KEY=value entry in host .env files.")
+    ap = argparse.ArgumentParser(description="Set one KEY=value entry for host .env files.")
     ap.add_argument("key")
     ap.add_argument("--host", required=True, help="all, local or host name(s), comma separated")
     ap.add_argument("--value", help="the value (visible in shell history; prefer the prompt for secrets)")
     ap.add_argument("--dry-run", action="store_true", help="show what would change, write nothing")
     ap.add_argument("--show", action="store_true", help="print values instead of their lengths")
     ap.add_argument("--user", help="SSH user, if not your local user")
+    ap.add_argument("--unset", action="store_true",
+                    help="remove KEY (or KEY,KEY) from the Environment and the files")
+    ap.add_argument("--direct", action="store_true", help="edit the files over SSH, skipping 1Password")
     args = ap.parse_args(argv)
 
-    if not KEY.match(args.key):
-        raise SystemExit(f"invalid key '{args.key}': use letters, digits and underscores")
-    names = resolve_targets(args.host, hosts())
+    keys = args.key.split(",") if args.unset else [args.key]
+    for key in keys:
+        if not envlib.KEY.match(key):
+            raise SystemExit(f"invalid key '{key}': use letters, digits and underscores")
+    targets = envlib.resolve_targets(args.host, envlib.hosts())
+    if args.unset:
+        return unset(args, targets, keys)
     value = read_value(args)
     if any(c in value for c in "\r\n\0"):
         raise SystemExit("the value must be a single line")
-
-    targets = [Local() if n == "local" else Remote(n, args.user) for n in names]
-    plans, failed = [], False
-    for target in targets:
-        try:
-            new, old = update(target.read(), args.key, value)
-        except OSError as error:
-            print(f"{target.name}: SKIPPED ({error})", file=sys.stderr)
-            failed = True
-            continue
-        outcome, needs_write = describe(old, value, args.show)
-        print(f"{target.name}: {outcome}")
-        plans.append((target, new, needs_write))
-    if failed:
-        print("Nothing was written: fix the hosts above, or leave them out with --host.",
-              file=sys.stderr)
-        return 1
-
-    pending = [(target, new) for target, new, needs_write in plans if needs_write]
-    if args.dry_run:
-        print(f"Dry run: {len(pending)} of {len(plans)} would change. Drop --dry-run to write.")
-        return 0
-    for target, new in pending:
-        try:
-            target.write(new)
-        except OSError as error:
-            print(f"{target.name}: WRITE FAILED ({error})", file=sys.stderr)
-            return 1
-    if pending:
-        print(f"Written to {len(pending)} of {len(plans)}. Old files are kept as .env.bak "
-              "(local) or ~/.centcom-env.bak (hosts). "
-              "Redeploy for containers to pick it up: make deploy")
-    else:
-        print("Nothing to change.")
-    return 0
+    if args.direct:
+        return direct(args, targets, value)
+    return via_1password(args, targets, value)
 
 
 if __name__ == "__main__":
