@@ -27,8 +27,8 @@ Every host checks itself:
 One host also probes the others, so a dead host cannot report itself: the
 DNS_FAILOVER_HOST from .env, else the first host in services.toml without a
 Pi-hole (the host that runs dns-failover.py). It checks
-* that dns-failover.py is still completing runs: the `last-run` file in its state
-  directory (/var/lib/centcom-dns-failover) was touched in the last 10 minutes.
+* that dns-failover.py is still completing runs: its `state.json` (in
+  /var/lib/centcom-dns-failover) was rewritten in the last 10 minutes.
   Skipped when that directory does not exist, i.e. the timer was never installed.
 * each host's status agent (http://<tailscale ip>:<status port>/healthz), and
 * each dashboard application's HTTPS URL; redirects and authentication
@@ -269,11 +269,12 @@ def disk_rows(paths, tracked, host, usage=shutil.disk_usage):
 
 
 def failover_row(directory, now, first_seen, host):
-    """Row for dns-failover.py's heartbeat, or None when it is not installed on this host."""
+    """Row for dns-failover.py's heartbeat (state.json is rewritten by every completed run), or None
+    when it is not installed on this host."""
     if not directory.is_dir():
         return None
     try:
-        last = (directory / "last-run").stat().st_mtime
+        last = (directory / "state.json").stat().st_mtime
     except OSError:
         last = None  # never completed a run: flagged once the watcher is older than the limit
     age = now - (first_seen if last is None else last)

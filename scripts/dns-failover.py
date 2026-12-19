@@ -65,7 +65,6 @@ send_email = load("alerts", "alerts.py").send_email
 proxy_failover = load("proxy_failover", "proxy-failover.py")
 
 API_FAILURES_BEFORE_ALERT = 3
-HEARTBEAT = "last-run"  # touched in the state directory at the end of every completed run
 
 
 # --- Probe -----------------------------------------------------------------
@@ -326,11 +325,10 @@ def main():
         send_email(env, subject, summary + status + f"\n\nChecked from {socket.gethostname()}.\n")
     directory.mkdir(parents=True, exist_ok=True)
     # Written to a temporary file and moved into place, so a power cut cannot leave half a file.
+    # alert-watch.py reads this file's modification time as the heartbeat of a completed run.
     temporary = state_file.with_suffix(".tmp")
     temporary.write_text(json.dumps(state, indent=1))
     temporary.replace(state_file)
-    # alert-watch.py emails when this stops being touched: the timer is not completing runs.
-    (directory / HEARTBEAT).touch()
     return 0
 
 

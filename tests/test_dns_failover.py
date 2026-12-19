@@ -141,14 +141,6 @@ class MainSurvivesNetworkErrors(unittest.TestCase):
             self.assertIn("northcom", state["hosts"])
             self.assertFalse((Path(directory) / "state.tmp").exists())
 
-    def test_a_completed_run_touches_the_heartbeat_alert_watch_reads(self):
-        import tempfile, urllib.error
-        with tempfile.TemporaryDirectory() as directory:
-            heartbeat = Path(directory) / failover.HEARTBEAT
-            self.assertFalse(heartbeat.exists())
-            self.run_main(directory, urllib.error.URLError("timed out"))
-            self.assertTrue(heartbeat.exists())
-
 
 if __name__ == "__main__":
     unittest.main()

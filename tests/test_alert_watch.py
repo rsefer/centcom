@@ -164,7 +164,7 @@ class DrillRow(unittest.TestCase):
 class FailoverRow(unittest.TestCase):
     def row(self, directory, age_minutes=None, first_seen_minutes=0):
         if age_minutes is not None:
-            heartbeat = Path(directory) / "last-run"
+            heartbeat = Path(directory) / "state.json"
             heartbeat.touch()
             os.utime(heartbeat, (NOW - age_minutes * 60, NOW - age_minutes * 60))
         return watch.failover_row(Path(directory), NOW, NOW - first_seen_minutes * 60, "southcom")
