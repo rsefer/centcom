@@ -18,6 +18,7 @@ checks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checks)
 BACKUP_MARKER = Path("/state/last-backup.json")
 DRILL_MARKER = Path("/state/last-drill.json")
+IMAGES_MARKER = Path("/state/last-images.json")
 SELFHEAL_DIR = Path("/selfheal")
 UPTIME_FILE = Path("/proc/uptime")
 
@@ -57,6 +58,23 @@ def drill_status():
         return {"ok": None}
     except (OSError, ValueError, TypeError) as error:
         return {"ok": None, "error": str(error)}
+
+
+def images_status():
+    """The weekly image check's result, published by check-images.py --local."""
+    try:
+        with IMAGES_MARKER.open() as marker:
+            data = json.load(marker)
+        behind = data.get("behind") if isinstance(data, dict) else None
+        if (not isinstance(data.get("time"), str) or not isinstance(data.get("checked"), int)
+                or not isinstance(behind, list) or not all(isinstance(line, str) for line in behind)):
+            raise ValueError("invalid images marker")
+        datetime.fromisoformat(data["time"].replace("Z", "+00:00"))
+        return {"time": data["time"], "checked": data["checked"], "behind": [line[:200] for line in behind[:20]]}
+    except FileNotFoundError:
+        return {"time": None}
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        return {"time": None, "error": str(error)}
 
 
 def disk_status(path=None):
@@ -104,6 +122,7 @@ def status():
         "host": os.environ["STATUS_HOST"],
         "backup": backup_status(),
         "drill": drill_status(),
+        "images": images_status(),
         "disk": disk_status(),
         "selfheal": selfheal_status(),
         "dns": {

@@ -22,10 +22,13 @@ as "could not check", not as a problem. Set GITHUB_TOKEN to raise GitHub's
 Cron runs the second form weekly on every host (setup-cron.sh installs it), so a
 stale image or an upstream release is noticed without remembering to look. It
 emails only when something is behind, using the SMTP_* and DNS_ALERT_* settings in
-.env (see alerts.py), and never changes or deploys anything.
+.env (see alerts.py), and never changes or deploys anything. A --local run also
+leaves its result in the host's status volume, which the Live status page shows as the
+host's "Images" row. To act on what it reports, see bump-image.py (make bump).
 """
 
 import argparse
+import datetime
 import importlib.util
 import json
 import os
@@ -49,6 +52,8 @@ UPSTREAM = {
     "ghcr.io/lovelaze/nebula-sync": ("lovelaze/nebula-sync", r"^v(\d.*)$"),
     "ghcr.io/duartesantos8/opennutrition": ("DuarteSantos8/openNutrition", r"^v(\d.*)$"),
 }
+
+STATUS_IMAGE = "python:3.13-alpine"   # already pulled for the status agent
 
 # Images the stack builds itself (centcom/caddy-route53, centcom-doop) have no registry.
 BUILT_ON_HOST = ("centcom/", "centcom-")
@@ -190,6 +195,26 @@ SECTIONS = (("Newer build of the same tag (make deploy pulls it)", 0),
             ("Could not check", 2))
 
 
+def publish_status(count, builds, behind):
+    """Copy the result into the volume the dashboard's status agent reads, as restore-drill.py does.
+
+    Best effort: the report and exit status do not depend on it.
+    """
+    lines = [line.split(": ", 1)[-1] for line in builds] + [line.split(" (github.com", 1)[0] for line in behind]
+    record = {"time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "checked": count, "behind": lines}
+    try:
+        done = subprocess.run(
+            ["docker", "run", "--rm", "-i", "-v", "centcom_status_data:/status", STATUS_IMAGE, "sh", "-c",
+             "cat > /status/last-images.tmp && mv /status/last-images.tmp /status/last-images.json"],
+            capture_output=True, text=True, timeout=300, input=json.dumps(record) + "\n")
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"could not publish the result to the dashboard: {error}", file=sys.stderr)
+        return
+    if done.returncode != 0:
+        print(f"could not publish the result to the dashboard: {done.stderr.strip()}", file=sys.stderr)
+
+
 def render(count, host_count, builds, behind, unchecked):
     """The report as text: a summary line, then each non-empty section."""
     lines = [f"Checked {count} images on {host_count} host(s)."]
@@ -203,8 +228,9 @@ def render(count, host_count, builds, behind, unchecked):
 
 
 def email_body(report):
-    return (f"{report}\n\nNothing was changed. To update, bump the pinned tag in the Compose "
-            "file and run make deploy; make deploy alone pulls newer builds of the same tag.\n"
+    return (f"{report}\n\nNothing was changed. To update a pinned image, run make bump "
+            "IMAGE=<name> in the repo, review and commit the change, then make deploy; make deploy "
+            "alone pulls newer builds of the same tag.\n"
             "(scripts/check-images.py, weekly from cron; see docs/deploying.md.)\n")
 
 
@@ -252,6 +278,8 @@ def main(argv):
     count = sum(len(r.get("images", {})) for r in reports.values())
     report = render(count, len(reports), builds, behind, unchecked)
     print(report)
+    if args.local and not any("unreachable" in r for r in reports.values()):
+        publish_status(count, builds, behind)
     if not builds and not behind:
         return 0
     if args.email:

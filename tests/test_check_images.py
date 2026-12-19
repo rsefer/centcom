@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -118,7 +119,9 @@ class LocalEmailTests(unittest.TestCase):
         alerts.send_email.return_value = sent
         alerts.settings.return_value = {"DNS_ALERT_TO": "me@example.com"}
         real_load = images.load_script
+        self.publish = mock.Mock()
         with mock.patch.object(images, "collect_local", return_value=report), \
+                mock.patch.object(images, "publish_status", self.publish), \
                 mock.patch.object(images, "fetch_releases", return_value=EXECUTOR), \
                 mock.patch.object(images, "load_script",
                                   side_effect=lambda n, f: alerts if n == "alerts" else real_load(n, f)), \
@@ -134,6 +137,30 @@ class LocalEmailTests(unittest.TestCase):
         self.assertIn("postgres:17-alpine has a newer build", body)
         self.assertIn("pinned 2.0.0-beta.80, upstream has 2.0.0-beta.94", body)
         self.assertIn("Nothing was changed", body)
+        self.assertIn("make bump IMAGE=", body)
+
+    def test_local_run_publishes_the_result_for_live_status(self):
+        self.run_main(["--local"], images.parse(OUTPUT))
+        count, builds, behind = self.publish.call_args.args
+        self.assertEqual(count, 5)
+        self.assertEqual(len(builds), 1)
+        self.assertEqual(len(behind), 1)
+
+    def test_an_unreachable_docker_publishes_nothing(self):
+        self.run_main(["--local"], {"unreachable": "docker down"})
+        self.publish.assert_not_called()
+
+    def test_published_lines_drop_the_host_and_the_link(self):
+        with mock.patch.object(images.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0)
+            images.publish_status(
+                3, ["southcom: postgres:17-alpine has a newer build in its registry"],
+                ["vaultwarden/server: pinned 1.37.5, upstream has 1.38.0 (github.com/dani-garcia/vaultwarden/releases)"])
+        record = json.loads(run.call_args.kwargs["input"])
+        self.assertEqual(record["checked"], 3)
+        self.assertEqual(record["behind"], ["postgres:17-alpine has a newer build in its registry",
+                                            "vaultwarden/server: pinned 1.37.5, upstream has 1.38.0"])
+        self.assertRegex(record["time"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
     def test_nothing_behind_sends_nothing(self):
         report = images.parse("image|henrygd/beszel:latest|b@sha256:s,|sha256:s\n")

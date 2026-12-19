@@ -1,12 +1,14 @@
 import { backupStatus } from './backup-status.js';
 import { diskStatus } from './disk-status.js';
 import { drillStatus } from './drill-status.js';
+import { imagesStatus } from './images-status.js';
 import { selfHealStatus } from './selfheal-status.js';
 
 // One row per thing a host's status card shows. `state` is ok, warn, bad or unknown;
 // `badge` is the short word shown beside the label.
 const BACKUP = { current: ['ok', 'Current'], overdue: ['bad', 'Overdue'], unknown: ['unknown', 'Unknown'] };
 const DRILL = { current: ['ok', 'Passing'], overdue: ['bad', 'Overdue'], failed: ['bad', 'Failed'], unknown: ['unknown', 'Unknown'] };
+const IMAGES = { current: ['ok', 'Up to date'], behind: ['warn', 'Behind'], stale: ['warn', 'Not checked'], unknown: ['unknown', 'Unknown'] };
 const DISK = { ok: ['ok', 'OK'], high: ['bad', 'Nearly full'], unknown: ['unknown', 'Unknown'] };
 const SELFHEAL = {
 	ok: ['ok', 'Stable'],
@@ -23,10 +25,12 @@ function row(key, label, { detail, state: name }, table, extra) {
 
 export function hostRows(data, now = Date.now()) {
 	const selfheal = selfHealStatus(data?.selfheal);
+	const images = imagesStatus(data?.images, now);
 	const rows = [
 		row('backup', 'Backup', backupStatus(data?.backup, now), BACKUP),
 		row('drill', 'Restore drill', drillStatus(data?.drill, now), DRILL),
 		row('disk', 'Disk', diskStatus(data?.disk), DISK),
+		row('images', 'Images', images, IMAGES, { events: images.lines }),
 		row('selfheal', 'Self-heal', selfheal, SELFHEAL, { events: selfheal.events.slice(-3) }),
 	];
 	for (const [name, result] of Object.entries(data?.dns ?? {})) {

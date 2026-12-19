@@ -2,7 +2,7 @@
 
 ENV_SYNC_HOSTS := all
 
-.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -40,6 +40,10 @@ check-hosts: ## Report drift between hosts (read-only): make check-hosts [HOST=h
 
 check-images: ## Report images behind their registry tag or upstream release (read-only): make check-images [HOST=host]
 	python3 scripts/check-images.py "$(or $(HOST),all)"
+
+bump: ## Move a pinned image to a newer version in the Compose files, never deploying: make bump IMAGE=vaultwarden/server [TO=1.38.0] [DRY_RUN=1]
+	@test -n "$(IMAGE)" || { echo "Usage: make bump IMAGE=<image name> [TO=<version>] [DRY_RUN=1]" >&2; exit 2; }
+	python3 scripts/bump-image.py "$(IMAGE)" $(if $(TO),--to "$(TO)") $(if $(DRY_RUN),--dry-run)
 
 sync-tailscale-ips: ## Update TAILSCALE_IP_* in 1Password and every .env from tailscale (dry run unless APPLY=1)
 	python3 scripts/sync-tailscale-ips.py $(if $(APPLY),--apply)
