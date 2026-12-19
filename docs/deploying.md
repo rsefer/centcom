@@ -54,12 +54,37 @@ which digest the tag points at now and lists the images with a newer build, such
 as a rebuilt `postgres:17-alpine` or anything on `latest`; `make deploy` pulls
 those. For the pinned images in `UPSTREAM` in `scripts/check-images.py` (Executor,
 Doop, Meilisearch, Vaultwarden, nebula-sync, OpenNutrition) it also compares the
-pinned version with the newest upstream GitHub release, which you then bump by
-hand. Locally built images (Caddy, Doop) have no registry digest, so only the
+pinned version with the newest upstream GitHub release, which you then bump with
+`make bump` (below). Locally built images (Caddy, Doop) have no registry digest, so only the
 release check applies to them. Add an entry to `UPSTREAM` when you pin a new
 application. An unreachable registry or GitHub is listed as "could not check", and
 `GITHUB_TOKEN` raises GitHub's 60 requests an hour limit. The command exits 1 when
 something is behind. `make check-images HOST=northcom.local` checks one SSH host.
+
+Every host also runs the check itself weekly (`check-images.py --local --email`,
+Mondays at 07:00 host time, installed by `setup-cron.sh` so `make deploy` adds it;
+the log is `~/centcom/check-images.log`). Each host checks only its own containers
+and emails the "behind" list to `DNS_ALERT_TO` when anything is behind (and
+nothing when all is current), with the same SMTP settings as the other
+[alerts](resilience.md#alerts). It only reports. `python3 scripts/check-images.py
+--local` on a host shows the report without emailing. Each local run also leaves its
+result for the host's "Images" row on [Live status](dashboard.md), which turns amber
+when an image is behind and when no check has run for 10 days.
+
+### Bumping a pinned image
+
+`make bump IMAGE=vaultwarden/server` edits the pinned tag in the Compose file to the
+newest upstream release (the `UPSTREAM` table in `scripts/check-images.py`); give
+`TO=1.38.0` to choose the version, and `DRY_RUN=1` to see the change without
+writing it. `IMAGE` is the name `check-images` and the digest email print. Only the
+version inside the tag changes, so a `v` prefix stays and a tag written
+`${EXECUTOR_VERSION:-2.0.0-beta.94}` gets a new default (it warns that a host's `.env`
+setting of that variable would still win, and lists docs that still show the old
+version). It never deploys: read the release notes, take a backup if the application
+holds data, review `git diff`, commit, then `make deploy`. Floating tags (`latest`)
+have nothing to bump, and `postgres` is refused because a major version change needs a
+dump and restore. Meilisearch and the beta applications can also need a data migration:
+check their notes first.
 
 ### Disk cleanup
 

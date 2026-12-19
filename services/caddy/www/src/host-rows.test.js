@@ -8,6 +8,7 @@ const healthy = () => ({
 	backup: { last_success: new Date(now - hour).toISOString(), offsite: true },
 	drill: { ok: true, ok_time: new Date(now - hour).toISOString() },
 	disk: { percent: 40, free_bytes: 30e9 },
+	images: { time: new Date(now - hour).toISOString(), checked: 10, behind: [] },
 	selfheal: { uptime_seconds: 5 * 86400, events: ['a', 'b', 'c', 'd'] },
 	dns: { primary: { ok: true, proxy: 'primary' }, secondary: { ok: true } },
 });
@@ -15,7 +16,7 @@ const byKey = (rows) => Object.fromEntries(rows.map((r) => [r.key, r]));
 
 test('a healthy host has a row per check, all ok, in a fixed order', () => {
 	const rows = hostRows(healthy(), now);
-	assert.deepEqual(rows.map((r) => r.key), ['backup', 'drill', 'disk', 'selfheal', 'dns-primary', 'dns-secondary']);
+	assert.deepEqual(rows.map((r) => r.key), ['backup', 'drill', 'disk', 'images', 'selfheal', 'dns-primary', 'dns-secondary']);
 	assert.ok(rows.every((r) => r.state === 'ok'));
 	assert.equal(byKey(rows)['dns-primary'].detail, 'Responding, primary proxy');
 	assert.equal(byKey(rows)['dns-secondary'].detail, 'Responding');
@@ -42,8 +43,17 @@ test('maps overdue, failed, full and failing checks to bad', () => {
 
 test('missing data is unknown, never an error', () => {
 	const rows = hostRows({}, now);
-	assert.deepEqual(rows.map((r) => r.key), ['backup', 'drill', 'disk', 'selfheal']);
+	assert.deepEqual(rows.map((r) => r.key), ['backup', 'drill', 'disk', 'images', 'selfheal']);
 	assert.ok(rows.every((r) => r.state === 'unknown'));
+});
+
+test('images that are behind are a warning and never counted as a problem', () => {
+	const data = healthy();
+	data.images.behind = ['vaultwarden/server: pinned 1.37.5, upstream has 1.38.0'];
+	const images = byKey(hostRows(data, now)).images;
+	assert.equal(images.state, 'warn');
+	assert.deepEqual(images.events, data.images.behind);
+	assert.deepEqual(problemCount({ hosts: [{ host: 'a', data }] }, { applications: {} }, [], now), { problems: 0, ready: true });
 });
 
 test('counts bad rows, unreachable hosts and failing applications', () => {

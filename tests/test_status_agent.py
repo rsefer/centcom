@@ -49,6 +49,20 @@ class StatusAgentTests(unittest.TestCase):
                     marker.write_text(bad)
                     self.assertIn("error", agent.drill_status(), bad)
 
+    def test_images_marker_reports_the_last_check_and_what_is_behind(self):
+        with tempfile.TemporaryDirectory() as temp:
+            marker = Path(temp) / "last-images.json"
+            with mock.patch.object(agent, "IMAGES_MARKER", marker):
+                self.assertEqual(agent.images_status(), {"time": None})
+                good = {"time": "2026-12-14T07:00:10Z", "checked": 12, "behind": ["vaultwarden/server: pinned 1, upstream has 2"]}
+                marker.write_text(json.dumps(dict(good, extra=1)))
+                self.assertEqual(agent.images_status(), good)
+                for bad in ("invalid", "[]", '{"time": "x", "checked": 1, "behind": []}',
+                            '{"time": "2026-12-14T07:00:10Z", "checked": "1", "behind": []}',
+                            '{"time": "2026-12-14T07:00:10Z", "checked": 1, "behind": [5]}'):
+                    marker.write_text(bad)
+                    self.assertIn("error", agent.images_status(), bad)
+
     def test_disk_status_reports_use_of_the_filesystem_and_failures(self):
         usage = (100_000, 85_000, 15_000)
         with mock.patch.object(agent.shutil, "disk_usage", return_value=usage) as measure:
