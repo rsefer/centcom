@@ -3,6 +3,7 @@
 
 Usage: scripts/env-set.py KEY --host all|local|NAME[,NAME...] [--value VALUE]
                           [--dry-run] [--show] [--user USER] [--direct]
+       scripts/env-set.py KEY[,KEY...] --host ... --unset [--dry-run] [--user USER] [--direct]
 
 Targets (--host is required, so a typo never writes to every host):
   all    every host in services.toml, reached as <host>.local
@@ -15,6 +16,10 @@ name or `local` sets it in that target's own Environment ("CENTCOM <name>"), whi
 over the shared one. The script then runs the sync (scripts/env-sync.py) for those
 targets, so the files follow. With --direct it skips 1Password and edits the files over
 SSH; the next env-sync reverts that, so use it only when 1Password is out of reach.
+
+--unset removes the key(s) instead: from the Environment the --host names (all = the
+shared one) and from the targets' files, which sync never does on its own. A key still
+supplied by another Environment (shared, after removing a host's own) stays.
 
 The value is prompted for without echo, or read from stdin when it is piped, so a
 secret stays out of shell history and `ps`. `--value` is there for non-secrets.
@@ -101,12 +106,61 @@ def via_1password(args, targets, value):
     if args.dry_run:
         print(f"Dry run: nothing written. Then it would sync: {', '.join(targets)}")
         return 0
+    return load_sync().main(["sync", "--host", ",".join(targets)]
+                       + (["--show"] if args.show else [])
+                       + (["--user", args.user] if args.user else []))
+
+
+def unset(args, targets, keys):
+    """Remove `keys` from the named Environments, then from the files that no longer get them."""
+    wanted = None
+    if not args.direct:
+        op = envlib.OnePassword()
+        try:
+            for name in environments_to_set(args.host):
+                identifier = op.find(name)
+                present = [k for k in keys if identifier and k in op.secrets(identifier)]
+                print(f"1Password '{name}': " + (f"removing {', '.join(present)}" if present
+                                                  else "nothing to remove"))
+                for key in present:
+                    if not args.dry_run:
+                        op.delete(identifier, key)
+            module = load_sync()
+            wanted = module.desired(op, targets) if not args.dry_run else None
+        except envlib.OnePasswordError as error:
+            print(f"1Password: {error}", file=sys.stderr)
+            return 1
+    plans, failed = [], False
+    for target in envlib.make_targets(targets, args.user):
+        try:
+            text = target.read()
+        except OSError as error:
+            print(f"{target.name}: SKIPPED ({error})", file=sys.stderr)
+            failed = True
+            continue
+        gone = [k for k in keys if wanted is None or k not in wanted[target.name]]
+        new, found = envlib.remove(text, gone)
+        print(f"{target.name}: " + (f"removing {', '.join(found)}" if found else "nothing to remove"))
+        for key, value in (wanted or {}).get(target.name, {}).items():
+            if envlib.managed(key, value):
+                # a key another Environment still supplies takes that value, in the same write
+                new, _ = envlib.update(new, key, value)
+        plans.append((target, new, new != text))
+    if failed:
+        print("No file was changed: fix the hosts above, or leave them out with --host.",
+              file=sys.stderr)
+        return 1
+    if args.dry_run and not args.direct:
+        print("(A dry run assumes no other Environment still supplies a key; the real run keeps "
+              "any that does.)")
+    return envlib.commit(plans, args.dry_run, "Redeploy for containers to pick it up: make deploy")
+
+
+def load_sync():
     module_spec = importlib.util.spec_from_file_location("env_sync", HERE / "env-sync.py")
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
-    return module.main(["sync", "--host", ",".join(targets)]
-                       + (["--show"] if args.show else [])
-                       + (["--user", args.user] if args.user else []))
+    return module
 
 
 def main(argv=None):
@@ -117,14 +171,20 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="show what would change, write nothing")
     ap.add_argument("--show", action="store_true", help="print values instead of their lengths")
     ap.add_argument("--user", help="SSH user, if not your local user")
+    ap.add_argument("--unset", action="store_true",
+                    help="remove KEY (or KEY,KEY) from the Environment and the files")
     ap.add_argument("--direct", action="store_true", help="edit the files over SSH, skipping 1Password")
     args = ap.parse_args(argv)
 
-    if not envlib.KEY.match(args.key):
-        raise SystemExit(f"invalid key '{args.key}': use letters, digits and underscores")
-    if envlib.UNMANAGED.match(args.key) and not args.direct:
-        raise SystemExit(f"{args.key} is maintained by `make sync-tailscale-ips`, not 1Password")
+    keys = args.key.split(",") if args.unset else [args.key]
+    for key in keys:
+        if not envlib.KEY.match(key):
+            raise SystemExit(f"invalid key '{key}': use letters, digits and underscores")
+        if envlib.UNMANAGED.match(key) and not args.direct:
+            raise SystemExit(f"{key} is maintained by `make sync-tailscale-ips`, not 1Password")
     targets = envlib.resolve_targets(args.host, envlib.hosts())
+    if args.unset:
+        return unset(args, targets, keys)
     value = read_value(args)
     if any(c in value for c in "\r\n\0"):
         raise SystemExit("the value must be a single line")

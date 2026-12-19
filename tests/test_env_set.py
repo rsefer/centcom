@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import stat
@@ -254,6 +255,63 @@ class OnePasswordTests(Hosts, FakeOp):
         self.assertIn("sync-tailscale-ips", str(code) + err)
 
 
+class UnsetTests(Hosts, FakeOp):
+    def setUp(self):
+        super().setUp()
+        for name in ("northcom", "eastcom"):
+            (self.root / name / "centcom" / ".env").write_text(
+                f"HOST={name}\nDOOP_A=1\nDOOP_B=2\nKEEP=x\n")
+        self.set_environment("CENTCOM", {"SHARED": "s"})
+        self.set_environment("CENTCOM northcom", {"DOOP_A": "1", "DOOP_B": "2", "KEEP": "x"})
+        self.set_environment("CENTCOM eastcom", {"DOOP_A": "1", "DOOP_B": "2"})
+        self.set_environment("CENTCOM southcom", {"DOOP_A": "real", "DOOP_B": "real"})
+
+    def run_cmd(self, *argv):
+        return self.run_script(env_set.main, *argv, "--unset")
+
+    def test_removes_from_1password_and_the_files_but_not_other_hosts(self):
+        code, out, _ = self.run_cmd("DOOP_A,DOOP_B", "--host", "northcom,eastcom")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.environment("CENTCOM northcom"), {"KEEP": "x"})
+        self.assertEqual(self.environment("CENTCOM eastcom"), {})
+        self.assertEqual(self.environment("CENTCOM southcom"), {"DOOP_A": "real", "DOOP_B": "real"})
+        self.assertEqual(self.env("northcom"), "HOST=northcom\nKEEP=x\nSHARED=s\n")
+        self.assertEqual(self.env("eastcom"), "HOST=eastcom\nKEEP=x\nSHARED=s\n")
+        self.assertEqual(self.env("southcom"), "HOST=southcom\n")
+        self.assertEqual((self.root / "northcom" / ".centcom-env.bak").read_text(),
+                         "HOST=northcom\nDOOP_A=1\nDOOP_B=2\nKEEP=x\n")
+
+    def test_a_key_still_supplied_by_the_shared_environment_stays(self):
+        state = self.op_state()
+        next(e for e in state["environments"].values()
+             if e["name"] == "CENTCOM")["secrets"]["DOOP_A"] = "shared"
+        self.state.write_text(json.dumps(state))
+        code, out, _ = self.run_cmd("DOOP_A", "--host", "northcom")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("DOOP_A", self.environment("CENTCOM northcom"))
+        self.assertEqual(self.environment("CENTCOM")["DOOP_A"], "shared")
+        self.assertEqual(self.env("northcom"), "HOST=northcom\nDOOP_A=shared\nDOOP_B=2\nKEEP=x\nSHARED=s\n")
+
+    def test_dry_run_changes_nothing(self):
+        code, out, _ = self.run_cmd("DOOP_A", "--host", "northcom", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("Dry run: 1 of 1 would change", out)
+        self.assertIn("DOOP_A", self.environment("CENTCOM northcom"))
+        self.assertIn("DOOP_A=1", self.env("northcom"))
+
+    def test_direct_edits_only_the_files(self):
+        self.run_cmd("DOOP_A", "--host", "northcom", "--direct")
+        self.assertNotIn("DOOP_A", self.env("northcom"))
+        self.assertIn("DOOP_A", self.environment("CENTCOM northcom"))
+
+    def test_unknown_key_reports_nothing_to_remove(self):
+        code, out, _ = self.run_cmd("NOPE", "--host", "northcom")
+        self.assertEqual(code, 0)
+        self.assertIn("1Password 'CENTCOM northcom': nothing to remove", out)
+        self.assertIn("northcom: nothing to remove", out)
+        self.assertIn("DOOP_A=1", self.env("northcom"))
+
+
 class MakeTests(unittest.TestCase):
     def make(self, *args):
         return subprocess.run(["make", "-C", str(ROOT), *args], capture_output=True, text=True)
@@ -262,6 +320,11 @@ class MakeTests(unittest.TestCase):
         result = self.make("env-set", "KEY=X")
         self.assertEqual(result.returncode, 2)
         self.assertIn("Usage: make env-set", result.stderr)
+
+    def test_env_unset_requires_key_and_host(self):
+        result = self.make("env-unset", "HOST=southcom")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Usage: make env-unset", result.stderr)
 
     def test_deploy_syncs_env_first_unless_skipped(self):
         first = self.make("-n", "deploy", "HOST=northcom.local").stdout.splitlines()

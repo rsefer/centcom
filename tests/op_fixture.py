@@ -42,6 +42,11 @@ elif args[1:3] == ["secret", "create"] or args[1:3] == ["secret", "edit"]:
         fail("secret exists" if exists else "secret not found")
     secrets[args[3]] = json.load(sys.stdin)["value"]
     print(json.dumps({"name": args[3], "value": "[use --reveal to reveal]", "concealed": True}))
+elif args[1:3] == ["secret", "delete"]:
+    secrets = envs[option("--environment")]["secrets"]
+    if args[3] not in secrets:
+        fail("secret not found")
+    del secrets[args[3]]
 else:
     fail("unsupported: %r" % args)
 save()

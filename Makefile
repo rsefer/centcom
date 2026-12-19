@@ -2,7 +2,7 @@
 
 ENV_SYNC_HOSTS := all,local
 
-.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
+.PHONY: new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -47,6 +47,10 @@ sync-tailscale-ips: ## Update TAILSCALE_IP_* in every host's .env from tailscale
 env-set: ## Set one .env entry in 1Password and sync it, warning when it replaces one: make env-set KEY=NAME HOST=all|local|<host>[,<host>] [VALUE=x] [DRY_RUN=1] [DIRECT=1]
 	@test -n "$(KEY)" -a -n "$(HOST)" || { echo "Usage: make env-set KEY=NAME HOST=all|local|<host>[,<host>] [VALUE=x] [DRY_RUN=1] [DIRECT=1]" >&2; exit 2; }
 	python3 scripts/env-set.py "$(KEY)" --host "$(HOST)" $(if $(filter-out undefined,$(origin VALUE)),--value "$(VALUE)") $(if $(DRY_RUN),--dry-run) $(if $(SHOW),--show) $(if $(DIRECT),--direct)
+
+env-unset: ## Remove .env entries from 1Password and the files: make env-unset KEY=NAME[,NAME] HOST=all|local|<host>[,<host>] [DRY_RUN=1] [DIRECT=1]
+	@test -n "$(KEY)" -a -n "$(HOST)" || { echo "Usage: make env-unset KEY=NAME[,NAME] HOST=all|local|<host>[,<host>] [DRY_RUN=1] [DIRECT=1]" >&2; exit 2; }
+	python3 scripts/env-set.py "$(KEY)" --host "$(HOST)" --unset $(if $(DRY_RUN),--dry-run) $(if $(DIRECT),--direct)
 
 env-sync: ## Write the 1Password Environments into every .env: make env-sync [HOST=all,local] [DRY_RUN=1]
 	python3 scripts/env-sync.py sync --host "$(or $(HOST),$(ENV_SYNC_HOSTS))" $(if $(DRY_RUN),--dry-run) $(if $(SHOW),--show)

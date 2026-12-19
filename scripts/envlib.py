@@ -56,6 +56,11 @@ def resolve_targets(spec_text, known):
     return targets
 
 
+def managed(key, value):
+    """True when 1Password may write this key and value into a .env."""
+    return bool(KEY.match(key)) and not UNMANAGED.match(key) and not any(c in value for c in "\r\n\0")
+
+
 def parse(text):
     """The active KEY=value lines of a .env as a dict; the last of a repeated key wins."""
     values = {}
@@ -79,6 +84,18 @@ def update(text, key, value):
     if not old:
         out.append(f"{key}={value}")
     return "\n".join(out) + "\n", old
+
+
+def remove(text, keys):
+    """Return (new_text, keys_that_were_set) with every `key=` line of `keys` dropped."""
+    found, out = set(), []
+    for line in text.splitlines():
+        key = line.partition("=")[0]
+        if line.startswith(f"{key}=") and key in keys:
+            found.add(key)
+            continue
+        out.append(line)
+    return "\n".join(out) + "\n", sorted(found)
 
 
 def describe(old, value, show):
@@ -213,6 +230,9 @@ class OnePassword:
         listed = self.run("environment", "secret", "list", environment_id, "--reveal",
                           "--format", "json")
         return {s["name"]: s["value"] for s in listed or []}
+
+    def delete(self, environment_id, name):
+        self.run("environment", "secret", "delete", name, "--environment", environment_id)
 
     def set(self, environment_id, name, value, exists):
         verb = "edit" if exists else "create"

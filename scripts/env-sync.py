@@ -70,9 +70,7 @@ def sync(args):
 
     plans, failed = [], False
     for target in envlib.make_targets(targets, args.user):
-        values = {k: v for k, v in wanted[target.name].items()
-                  if envlib.KEY.match(k) and not envlib.UNMANAGED.match(k)
-                  and not any(c in v for c in "\r\n\0")}
+        values = {k: v for k, v in wanted[target.name].items() if envlib.managed(k, v)}
         skipped = set(wanted[target.name]) - set(values)
         try:
             text = target.read()
@@ -136,7 +134,7 @@ def import_files(args):
             failed = failed or target.name != "local"
             continue
         files[target.name] = {k: v for k, v in values.items()
-                              if not envlib.UNMANAGED.match(k) and not any(c in v for c in "\r\n\0")}
+                              if envlib.managed(k, v)}
     if failed:
         print("Nothing was imported: every host must be readable, or the split between shared "
               "and per-host keys would be wrong.", file=sys.stderr)
