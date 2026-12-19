@@ -1,0 +1,58 @@
+# dev: a persistent shell for Claude Code and everyday dev CLIs, reached over SSH on the
+# tailnet. It is built here (Dockerfile) for amd64 and arm64, so it can run on any host:
+# move it by changing which docker-compose.<host>.yml runs it, and move dev_home with it.
+#
+# It runs agent-driven code, so it is deliberately cut off from the rest of the stack:
+#   - not on caddy_net, so it cannot reach the other containers by name;
+#   - its own bridge (dev0), whose egress scripts/dev-firewall.sh limits to the public
+#     internet: no tailnet, LAN or other containers, and nothing on the host itself;
+#   - no root, no capabilities, no sudo, no Docker socket, no bind mounts, no repo or .env.
+# The published port is added by each host file (it binds that host's Tailscale IP).
+services:
+  dev:
+    extends:
+      file: ../common/compose.yaml
+      service: service-defaults
+    build:
+      context: .
+      args:
+        CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-2.1.353}
+    image: centcom-dev:${DEV_CLAUDE_CODE_VERSION:-2.1.353}
+    container_name: dev
+    hostname: dev
+    init: true
+    user: "1000:1000"
+    environment:
+      DEV_SSH_PUBLIC_KEYS: ${DEV_SSH_PUBLIC_KEYS:?Set DEV_SSH_PUBLIC_KEYS to your SSH public key}
+      GH_TOKEN: ${DEV_GH_TOKEN:-}
+    volumes:
+      - dev_home:/home/dev
+    networks:
+      - dev_net
+    # Pi-hole and Tailscale DNS are tailnet addresses, which the firewall blocks.
+    dns:
+      - ${DEV_DNS:-9.9.9.9}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${DEV_MEM_LIMIT:-3g}
+    cpus: ${DEV_CPUS:-2}
+    pids_limit: 1024
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/2222 && read -r -n 4 -u 3 banner && [ \"$$banner\" = SSH- ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  dev_home:
+
+networks:
+  dev_net:
+    driver: bridge
+    driver_opts:
+      # A fixed name so the firewall rules can match it. Keep in step with DEV_BRIDGE in
+      # scripts/dev-firewall.sh (a test checks).
+      com.docker.network.bridge.name: dev0

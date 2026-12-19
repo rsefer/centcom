@@ -82,12 +82,39 @@ class ReloadTests(unittest.TestCase):
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = self.log.read_text().splitlines()
-        self.assertEqual(commands[:3], ["compose pull --ignore-buildable",
+        self.assertEqual(commands[:4], ["compose config --services",
+                                       "compose pull --ignore-buildable",
                                        "compose build", "compose up -d --remove-orphans"])
         self.assertIn("compose up -d --no-deps --force-recreate caddy", commands)
         routes = (self.root / "services/caddy/generated/routes.caddy").read_text()
         self.assertIn("gym.{$VPN_DOMAIN}", routes)
         self.assertNotIn("gym-mcp", routes)
+
+    def test_installs_the_dev_firewall_before_building_or_starting_anything(self):
+        self.env["TEST_SERVICES"] = "caddy\ndev"
+        # A stand-in that logs to the same file, so the order is visible.
+        (self.root / "scripts/dev-firewall.sh").write_text('echo "firewall $*" >> "$TEST_LOG"\n')
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = self.log.read_text().splitlines()
+        self.assertLess(commands.index("firewall install"), commands.index("compose build"))
+        self.assertLess(commands.index("firewall install"),
+                        commands.index("compose up -d --remove-orphans"))
+
+    def test_a_failed_dev_firewall_stops_the_reload_before_dev_can_start(self):
+        self.env["TEST_SERVICES"] = "caddy\ndev"
+        (self.root / "scripts/dev-firewall.sh").write_text("exit 1\n")
+        result = self.reload()
+        self.assertNotEqual(result.returncode, 0)
+        commands = self.log.read_text().splitlines()
+        self.assertNotIn("compose build", commands)
+        self.assertNotIn("compose up -d --remove-orphans", commands)
+
+    def test_does_not_touch_the_firewall_on_a_host_without_dev(self):
+        (self.root / "scripts/dev-firewall.sh").write_text('echo "firewall $*" >> "$TEST_LOG"\n')
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("firewall install", self.log.read_text().splitlines())
 
     def test_waits_for_executor_to_be_healthy_before_finishing(self):
         self.env["TEST_SERVICES"] = "caddy\nexecutor"
@@ -113,7 +140,8 @@ class ReloadTests(unittest.TestCase):
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = self.log.read_text().splitlines()
-        self.assertEqual(commands[:2], ["compose build", "compose up -d --remove-orphans"])
+        self.assertEqual(commands[:3], ["compose config --services", "compose build",
+                                       "compose up -d --remove-orphans"])
         self.assertNotIn("compose pull --ignore-buildable", commands)
         self.assertFalse([c for c in commands if "prune" in c])
 

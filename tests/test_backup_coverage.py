@@ -23,6 +23,8 @@ EXEMPT = {
     "beszel_socket": "Unix socket shared by the hub and its local agent",
     "karakeep_meili": "Meilisearch index; derived data, rebuilt from Admin > Reindex",
     "status_data": "mounted read-only by the status agent; holds no data of its own",
+    "dev_home": "scratch clones and the Claude login for the dev container; code lives in git "
+                "(push work to a branch), and signing in again takes a minute",
 }
 
 
