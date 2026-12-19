@@ -1,4 +1,4 @@
-"""The host Compose files, compose.single.yml and the service definitions agree.
+"""The host Compose files and the service definitions agree.
 
 Each host file lists by hand the services it runs and the volumes they need, and
 `services.toml` says where each application runs. Nothing else connects them, so a slip
@@ -77,14 +77,6 @@ class HostFileTests(unittest.TestCase):
         self.assertIn("vaultwarden", self.runs["southcom"])
         self.assertIn("vaultwarden", self.definitions)
         self.assertIn("karakeep-chrome", self.defined_in["karakeep"])
-
-    def test_single_host_compose_includes_every_service_directory(self):
-        text = (ROOT / "compose.single.yml").read_text()
-        included = set(re.findall(r"(?m)^  - services/([^/\s]+)/compose\.yaml\s*$", text))
-        self.assertEqual(sorted(set(compose_dirs()) - included), [],
-                         "services/<dir>/compose.yaml missing from compose.single.yml")
-        self.assertEqual(sorted(included - set(compose_dirs())), [],
-                         "compose.single.yml includes a directory with no compose.yaml")
 
     def test_a_host_runs_a_registry_service_only_where_the_registry_places_it(self):
         for host, running in self.runs.items():

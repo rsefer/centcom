@@ -49,10 +49,6 @@ class ServicesTests(unittest.TestCase):
         self.assertEqual(registry.upstreams(config, "c")["DNS_UPSTREAM"],
                          "${TAILSCALE_IP_B:?Set TAILSCALE_IP_B}:8002")
 
-    def test_single_host_uses_containers_everywhere(self):
-        values = registry.upstreams(SAMPLE)
-        self.assertEqual(set(values.values()), {"app:80", "dns:80", "status:80"})
-
     def test_unreachable_service_is_an_error(self):
         config = copy.deepcopy(SAMPLE)
         config["services"]["app"]["placement"] = [{"host": "b"}]

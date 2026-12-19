@@ -50,7 +50,7 @@ class ComposeConfigTests(unittest.TestCase):
                    DEV_SSH_PUBLIC_KEYS="ssh-ed25519 AAAA test")
         result = subprocess.run(
             ["docker", "compose", "--env-file", ".env.sample",
-             "-f", "compose.single.yml" if host == "single" else f"docker-compose.{host}.yml",
+             "-f", f"docker-compose.{host}.yml",
              "--profile", "mcp",
              "config", "--format", "json"],
             cwd=ROOT, env=env, capture_output=True, text=True, check=True,
@@ -72,7 +72,7 @@ class ComposeConfigTests(unittest.TestCase):
         match = re.search(r"for service in ([a-z ]+); do", reload)
         self.assertIsNotNone(match, "reload.sh no longer waits for services in a loop")
         waited = match.group(1).split()
-        for host in ("single", "northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "eastcom"):
             services = self.config(host)["services"]
             for name in waited:
                 if name in services:
@@ -83,7 +83,7 @@ class ComposeConfigTests(unittest.TestCase):
                         self.assertIn("start_period", healthcheck)
 
     def test_shared_defaults_preserve_network_modes_without_adding_services(self):
-        for host in ("single", "northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "eastcom"):
             with self.subTest(host=host):
                 services = self.config(host)["services"]
                 self.assertNotIn("service-defaults", services)

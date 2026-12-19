@@ -24,10 +24,10 @@ All output below is gitignored and generated during deployment. Run
 - `services/caddy/generated/routes.caddy` defines the dashboard, each host's
   status endpoint, and all service subdomains. The handwritten
   `services/caddy/Caddyfile` imports it and keeps shared TLS and logging settings.
-- `services/caddy/generated/<host>.env` and `single.env` give each Caddy its
+- `services/caddy/generated/<host>.env` gives each Caddy its
   upstream addresses: container names for services on its own host, the
   owning host's Tailscale IP and published port otherwise. Host Compose files
-  load their file with `env_file`; the single-host stack uses `single.env`.
+  load their file with `env_file`.
   Tailscale IPs are still read from `TAILSCALE_IP_<HOST>` in `.env`.
 - `services/caddy/generated/<host>.compose.yaml` supplies host port bindings
   derived from service placements, plus Caddy, status and Pi-hole DNS bindings.
@@ -93,7 +93,7 @@ that is already used, and writes nothing unless every change can be made. It cre
 - the `services.toml` entry, with the next free published port (the highest in use plus
   one) and, for an app with data, its `backup` table.
 - the service and its volume in `docker-compose.<host>.yml` (`extends` does not import
-  volumes, so each host file declares them), and the include in `compose.single.yml`.
+  volumes, so each host file declares them).
 - a placeholder icon, a stub in [Applications](applications.md) and the host's row in
   [Hosts](hosts.md).
 
@@ -159,7 +159,7 @@ the volume to the bespoke list in `restore.sh`, its checks to `EXPECT` in
 `EXEMPT` in `tests/test_backup_coverage.py` with a reason instead.
 
 `tests/test_host_files.py` keeps the hand-written Compose files in step with the
-registry. It fails when `compose.single.yml` omits a `services/*/compose.yaml`, when a
+registry. It fails when a
 host runs a registry service the registry places elsewhere, when an app's other
 containers are missing from a host that runs it, when a defined service runs on no
 host, and when a host does not declare a volume its services mount.

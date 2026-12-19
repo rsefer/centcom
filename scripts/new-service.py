@@ -7,7 +7,6 @@ to fill in (marked TODO):
   services/<name>/compose.yaml      container, data volume, shared defaults
   services.toml                     registry entry, next free published port, backup table
   docker-compose.<host>.yml         the service and its volume
-  compose.single.yml                the single-host include
   services/caddy/www/public/images  a placeholder icon to replace
   docs/applications.md, docs/hosts.md   a stub section and the host's service list
 
@@ -162,12 +161,10 @@ def plan(args, root):
         raise Refusal(f"GROUP must be one of {services.GROUPS}")
 
     host_file = root / f"docker-compose.{args.host}.yml"
-    single = root / "compose.single.yml"
     changes = {
         root / "services" / args.name / "compose.yaml": compose_stub(args),
         registry_path: registry.rstrip("\n") + "\n" + registry_block(args, published),
         host_file: add_to_host_file(host_file.read_text(), args, host_file.name),
-        single: single.read_text().rstrip("\n") + f"\n  - services/{args.name}/compose.yaml\n",
         root / "docs" / "applications.md":
             (root / "docs" / "applications.md").read_text().rstrip("\n") + "\n" + applications_stub(args, published),
     }

@@ -2,7 +2,7 @@
 
 ENV_SYNC_HOSTS := all
 
-.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover refresh-rss freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill restore-host test dashboard-test dashboard-build
+.PHONY: diagram new-host provision policy-diff policy-check policy-apply help setup harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill restore-host test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -112,9 +112,6 @@ dashboard-build: generate ## Build the dashboard with installed npm dependencies
 
 boot-recover: ## Run the boot recovery routine manually (run on the Pi)
 	./scripts/boot-recover.sh
-
-refresh-rss: ## Trigger a FreshRSS feed refresh (run on the Pi)
-	./services/freshrss/refresh-rss.sh
 
 freshrss-categories: ## Mark identical titles/GUIDs read in every FreshRSS category (run on the Pi): make freshrss-categories [DRY_RUN=1] [CATEGORY_DEDUP_N=100]
 	DRY_RUN="$(DRY_RUN)" CATEGORY_DEDUP_N="$(or $(CATEGORY_DEDUP_N),100)" ./scripts/freshrss-category-defaults.sh

@@ -1,12 +1,10 @@
 # Hosts
 
-How the hosts are laid out, how to provision or replace one, and the single-host install.
+How the hosts are laid out, and how to provision or replace one.
 
 ## Multiple hosts
 
-`compose.single.yml` is the stack for a single host (see
-[Single-host installation](#single-host-installation)). For the
-split deployment, use the same repository, a private `.env` per host (generated from 1Password), and `centcom`
+Use the same repository, a private `.env` per host (generated from 1Password), and `centcom`
 project name on each host. Create a host-specific `compose.yaml` symlink. Keep no
 `docker-compose.yml` beside it, or `docker compose` warns about multiple config files:
 Each host file extends the shared service definitions under `services/`.
@@ -95,7 +93,7 @@ can provide failover; clients select exit nodes separately.
 
 For manual control, `./scripts/setup.sh --bootstrap-only` installs only Docker and
 Tailscale on a fresh Pi, without deploying services, configuring subnet routes or
-adding the single-host cron jobs. Run it as the intended login user (not root).
+adding the cron jobs. Run it as the intended login user (not root).
 
 ## Booting from an external disk
 
@@ -161,17 +159,3 @@ disk does not replace [backups](backups.md): `~/centcom-backups` sits on the sam
 disk, so keep the S3 upload configured. TRIM already runs weekly (`fstrim.timer`).
 log2ram still applies; it saves writes on any disk. To go back to the SD card,
 set the boot order back to **SD Card Boot** and reboot.
-
-## Single-host installation
-1. Boot Raspberry PI using default Raspian image
-2. Install git: `sudo apt install git`
-3. Clone this repository or run `git clone https://github.com/rsefer/centcom.git && cd centcom`
-4. Run `./scripts/setup.sh` or [install docker manually](https://docs.docker.com/engine/install/raspberry-pi-os/)
-5. [Install Tailscale on-device](https://login.tailscale.com/admin/machines/new-linux)
-	- run with the following flags but NOT with --accept-routes
-	- --advertise-routes=192.168.0.0/24 --advertise-exit-node
-6. Generate a Tailscale auth key for GoLinks from [Tailscale settings](https://login.tailscale.com/admin/settings/keys)
-7. Fill in `.env`
-	- `TAILSCALE_IP` is the host's Tailscale IPv4 address, available from `tailscale ip -4`
-	- `GO_LINK_TS_AUTHKEY` is the GoLinks auth key
-8. Select the single-host stack with `ln -s compose.single.yml compose.yaml`, then run `docker compose up -d --remove-orphans` to remove any previously deployed TSDProxy container.
