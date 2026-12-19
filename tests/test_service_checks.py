@@ -13,6 +13,10 @@ checks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checks)
 
 
+def socket_timeout():
+    return checks.socket.timeout("timed out")
+
+
 class ServiceChecksTests(unittest.TestCase):
     def test_roles_and_resolvers_follow_registry_not_fixed_host_names(self):
         config = copy.deepcopy(checks.registry.load())
@@ -97,6 +101,32 @@ class ServiceChecksTests(unittest.TestCase):
                  mock.patch.object(checks, "dns_lookup", side_effect=answers), \
                  mock.patch.object(checks, "check_url", return_value=200):
                 self.assertEqual(checks.main(), 1)
+
+    def test_a_resolver_restarting_is_waited_for(self):
+        sleeps = []
+        answers = [socket_timeout(), ValueError("invalid or unsuccessful DNS response"), ["100.64.0.1"]]
+        with mock.patch.object(checks, "dns_lookup", side_effect=answers) as dns:
+            self.assertEqual(checks.dns_lookup_patiently("100.64.0.2", "rss.example.com",
+                                                         sleep=sleeps.append), ["100.64.0.1"])
+        self.assertEqual(dns.call_count, 3)
+        self.assertEqual(sleeps, [checks.DNS_RETRY_SECONDS] * 2)
+
+    def test_a_resolver_that_stays_down_still_fails(self):
+        sleeps = []
+        with mock.patch.object(checks, "dns_lookup", side_effect=socket_timeout()) as dns:
+            with self.assertRaises(OSError):
+                checks.dns_lookup_patiently("100.64.0.2", "rss.example.com", sleep=sleeps.append)
+        self.assertEqual(dns.call_count, checks.DNS_ATTEMPTS)
+        self.assertEqual(len(sleeps), checks.DNS_ATTEMPTS - 1)
+
+    def test_main_reports_a_resolver_that_never_answers_without_waiting_in_tests(self):
+        values = {"VPN_DOMAIN": "example.com", "TAILSCALE_IP_NORTHCOM": "100.64.0.1",
+                  "TAILSCALE_IP_EASTCOM": "100.64.0.2"}
+        with mock.patch.object(checks, "settings", return_value=values), \
+             mock.patch.object(checks.time, "sleep"), \
+             mock.patch.object(checks, "dns_lookup", side_effect=socket_timeout()), \
+             mock.patch.object(checks, "check_url", return_value=200):
+            self.assertEqual(checks.main(), 1)
 
     def test_authentication_response_counts_as_reachable(self):
         error = urllib.error.HTTPError("https://example.com", 401, "Unauthorized", {}, None)

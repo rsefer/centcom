@@ -7,6 +7,7 @@ import secrets
 import socket
 import struct
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -69,6 +70,26 @@ def dns_lookup(server, hostname):
         raise ValueError("malformed DNS response") from error
 
 
+# Northcom's pihole-sync imports into eastcom's Pi-hole at the top of every hour, which
+# restarts its resolver twice and rebuilds gravity: about a minute with no DNS answers.
+# A deploy check that lands in that window should wait, not fail. A resolver that stays
+# down still fails after DNS_ATTEMPTS tries (about 30 seconds when it refuses, 55 when it
+# times out).
+DNS_ATTEMPTS = 6
+DNS_RETRY_SECONDS = 5
+
+
+def dns_lookup_patiently(server, hostname, attempts=DNS_ATTEMPTS, delay=DNS_RETRY_SECONDS, sleep=None):
+    sleep = sleep or time.sleep
+    for attempt in range(attempts):
+        try:
+            return dns_lookup(server, hostname)
+        except (OSError, ValueError, UnicodeError):
+            if attempt == attempts - 1:
+                raise
+            sleep(delay)
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -109,7 +130,7 @@ def main():
         return 1
     for server in servers:
         try:
-            addresses = dns_lookup(server, f"rss.{domain}")
+            addresses = dns_lookup_patiently(server, f"rss.{domain}")
             allowed = {address for address in (primary, standby) if address}
             found = set(addresses) & allowed
             if len(found) != 1 or set(addresses) != found:
