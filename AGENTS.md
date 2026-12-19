@@ -21,7 +21,7 @@ This document serves as a guide to leveraging agents for working within this rep
 - Budget: 50 tool calls maximum. Work efficiently.
 
 ## Environment files
-- To add or change a `.env` entry on a host (or all hosts, or the local checkout), use `make env-set KEY=<name> HOST=<all|local|host[,host]>` whenever you can. Do not hand-edit a host's `.env` or write `sed`/`echo >>` one-offs. It warns on replacement, keeps a backup and writes atomically. See `docs/environment.md`.
+- 1Password Environments are the source of truth for every host's `.env`. To add or change an entry, use `make env-set KEY=<name> HOST=<all|local|host[,host]>`; it writes to 1Password and syncs the files. Do not hand-edit a host's `.env` or write `sed`/`echo >>` one-offs: the next `make env-sync` (and every `make deploy`) overwrites them. Use `DIRECT=1` only when 1Password is unreachable. See `docs/environment.md`.
 - Never pass a secret as `VALUE=`; leave it out so the script prompts for it.
 - Add any new key to `.env.sample` too.
 
