@@ -57,6 +57,19 @@ class Helpers(unittest.TestCase):
         self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b/"}, "southcom", True), "b/southcom")
         self.assertEqual(drill.s3_prefix({"BACKUP_S3_PREFIX": "b"}, "southcom", False), "b")
 
+    def test_s3_listing_keeps_only_timestamps_and_download_takes_a_chosen_one(self):
+        listing = completed(stdout="                           PRE 20261101-031500/\n"
+                                   "                           PRE vaultwarden/\n"
+                                   "                           PRE 20261201-031500/\n")
+        env = {"BACKUP_S3_BUCKET": "b"}
+        with mock.patch.object(drill, "docker", return_value=listing) as docker:
+            self.assertEqual(drill.list_s3_stamps(env, False), ["20261101-031500", "20261201-031500"])
+            self.assertEqual(drill.download_from_s3(env, False, "/x"), "20261201-031500")
+            self.assertEqual(drill.download_from_s3(env, False, "/x", "20261101-031500"), "20261101-031500")
+        self.assertIn("s3://b/centcom/20261101-031500/", docker.call_args.args)
+        with self.assertRaises(RuntimeError):
+            drill.list_s3_stamps({}, False)
+
     def test_age_backup_must_be_a_nonempty_age_file(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(drill.check_vaultwarden_age(temp), [])  # none configured
