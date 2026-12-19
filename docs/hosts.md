@@ -44,7 +44,9 @@ additional Compose selections and hostnames.
 `make new-host HOST=<name>` turns a freshly flashed Pi into a working host from
 your workstation. It is also how you replace a dead Pi (for example after SD card
 or disk failure); a replacement needs no data restore for hosts whose state is
-rebuilt from the repo (eastcom's Pi-hole is refilled by northcom's `pihole-sync`).
+rebuilt from the repo (eastcom's Pi-hole is refilled by northcom's `pihole-sync`). A host that
+holds data, southcom above all, then needs `make restore-host` on it
+([Rebuilding a host from a backup](backups.md#rebuilding-a-host-from-a-backup)).
 
 Before running it:
 

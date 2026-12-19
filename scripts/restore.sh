@@ -3,6 +3,9 @@
 # Restores a single archive produced by scripts/backup.sh into its Docker
 # volume or host path. The target's existing contents are replaced.
 #
+# To rebuild a whole host from one backup, use `make restore-host` instead: it stops, restores,
+# starts and verifies every service and runs the post-restore steps below.
+#
 # Usage: ./scripts/restore.sh <path/to/archive.tar.gz>
 # A gzip-compressed archive downloaded with a .tar suffix is also supported.
 # Example: ./scripts/restore.sh ~/centcom-backups/20260101-031500/opengym_data.tar.gz

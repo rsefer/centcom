@@ -122,4 +122,5 @@ echo "  - Approve $HOST's subnet route and exit node in the Tailscale admin cons
 if [ "$IP_CHANGED" = true ]; then
   echo "  - Update $HOST's address anywhere it is configured by IP (client DNS, Beszel hub system)."
 fi
+echo "  - A replacement for a host that held data (southcom): run 'make restore-host' on it to restore the newest backup."
 echo "  - Run 'make check-hosts' to confirm no drift."
