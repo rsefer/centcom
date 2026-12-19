@@ -112,12 +112,24 @@ The container also runs a [Rex](https://www.superlogical.com/rex/docs/linux/inst
 server, so the Rex app on your Mac or iPhone can use `dev` as a remote host, with sessions
 that outlive your connection. It is optional: SSH and tmux work without it.
 
-- **Connect over SSH only.** With the `dev` alias from [Setting it up](#setting-it-up),
+- **Over SSH (the default).** With the `dev` alias from [Setting it up](#setting-it-up),
   `rex -S ssh://dev ls` lists sessions, and in Rex for Mac choose **Add Remote Host…** and
-  enter `ssh://dev`. The server listens only on a Unix socket inside the container, so there
-  is no new port, and SSH's key login is what lets you in. Rex has no sign-in of its own yet
-  (it trusts how the caller connected), so do not add its network listeners
-  (`--extra-listen`, `--allow-anonymous`, `--tailscale`): any caller would get a full shell in `dev`.
+  enter `ssh://dev`. The server then listens only on a Unix socket inside the container, so
+  there is no new port, and SSH's key login is what lets you in. A phone has no alias, so
+  give it the full address: `ssh://dev@<tailscale ip>:18092`, with a key made in Rex's
+  Settings > Remote Hosts and added to `DEV_SSH_PUBLIC_KEYS`.
+- **On the tailnet (optional), for the Rex apps' own pairing.** Set `DEV_REX_TAILSCALE=1` in
+  `.env` and the server joins the tailnet as `rex-dev`, at `https://rex-dev.<tailnet>.ts.net`.
+  Rex has no sign-in of its own, so anyone who reaches that node gets a shell in `dev`, and
+  the node's login is saved in the volume where anything running in `dev` can read it. So it
+  must enrol as `tag:dev`, which the policy lets only admins reach (tcp 443) and gives no
+  access of its own. A node enrolled as a person, which is what the apps' pairing creates by
+  default, would hand its owner's whole tailnet access to whatever runs in the container.
+  To enrol: apply the policy, remove any old `rex-dev` machine in the Tailscale admin
+  console, run `docker compose exec dev rm -rf /home/dev/.local/state/rex/tsnet`, deploy, and
+  open the sign-in link in `rex server status` (`docker compose exec dev rex server status`).
+  The tag applies only at first enrolment. Tailscale's `rex server tailscale on` (what the
+  apps call) lasts only until the server restarts, so rely on the setting, not the apps.
 - **Sessions survive restarts, processes do not.** On `docker stop` Rex saves its sessions
   and restores their windows and terminals on the next start; the programs in them start again.
 - **Install and upgrades.** `services/dev/install-rex.sh` installs the current stable release
