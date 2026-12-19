@@ -8,7 +8,10 @@
 set -eu
 
 arch="$(dpkg --print-architecture)"
-curl -fsSL -o /tmp/rex-release.json https://blob.superlogical.com/api/releases/rex/stable
+# A stalled connection must fail and retry rather than hang the build (one stalled for 5 minutes).
+curl_opts="-fsSL --connect-timeout 20 --max-time 180 --retry 5 --retry-delay 5 --retry-all-errors"
+# shellcheck disable=SC2086
+curl $curl_opts -o /tmp/rex-release.json https://blob.superlogical.com/api/releases/rex/stable
 python3 -I - "$arch" /tmp/rex-release.json > /tmp/rex-pick <<'PY'
 import json, sys
 arch, path = sys.argv[1:3]
@@ -23,7 +26,8 @@ PY
 read -r url sha < /tmp/rex-pick
 case "$url" in https://blob.superlogical.com/*) ;; *) echo "Unexpected Rex download URL: $url" >&2; exit 1 ;; esac
 
-curl -fsSL -o /tmp/rex.tar.gz "$url"
+# shellcheck disable=SC2086
+curl $curl_opts -o /tmp/rex.tar.gz "$url"
 echo "$sha  /tmp/rex.tar.gz" | sha256sum -c -
 tar -xzf /tmp/rex.tar.gz --no-same-owner -C /usr/local/bin rex
 ln -sf rex /usr/local/bin/rex-open
