@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep every .env in step with the 1Password Environments.
 
-    scripts/env-sync.py sync   [--host all] [--dry-run] [--show] [--user USER]
+    scripts/env-sync.py sync   [--host all] [--dry-run] [--show] [--user USER] [--ask-after SECONDS]
     scripts/env-sync.py import [--apply] [--user USER]
     scripts/env-sync.py render HOST [--bootstrap]
 
@@ -17,7 +17,11 @@ sync   Reads the Environments here, on your workstation (the hosts need no 1Pass
        that differs is replaced with a warning. Every target is read before any is
        written, so an unreachable host stops the run with all files untouched. Files are
        written atomically, mode 600; the previous one is kept as ~/.centcom-env.bak.
-       `make deploy` runs this first.
+       `make deploy` runs this first, with --ask-after: when `op` has not answered
+       within that many seconds (usually the 1Password app waiting for a biometric
+       approval on a Mac nobody is at), it asks on the terminal whether to keep waiting,
+       skip the sync and carry on with the hosts' current .env, or stop. Without a
+       terminal it just waits.
 import One-time (and safe to repeat): read each host's .env and fill the Environments. A
        key every host has with one value goes to CENTCOM; anything else goes to that
        host's own Environment, so a sync afterwards changes nothing. Existing
@@ -50,12 +54,38 @@ def desired(op, targets):
     return {target: envlib.environment_values(op, target) for target in targets}
 
 
+def interactive():
+    return sys.stdin.isatty()
+
+
+def ask_to_wait(seconds):
+    """Ask what to do about a 1Password that has not answered: "wait", "skip" or "stop"."""
+    print(f"\n1Password has not answered after {seconds:g}s. It is probably waiting for you to approve\n"
+          "the request in the 1Password app on your Mac.")
+    while True:
+        try:
+            answer = input("[w] keep waiting and sync   [s] skip the sync and deploy with the hosts' current .env"
+                           "   [a] abort: [w/s/a] (w) ").strip().lower()
+        except EOFError:
+            return "stop"
+        if answer in ("", "w", "wait", "y", "yes"):
+            return "wait"
+        if answer in ("s", "skip"):
+            return "skip"
+        if answer in ("a", "abort", "n", "no"):
+            return "stop"
+
+
 def sync(args):
     known = envlib.hosts()
     targets = envlib.resolve_targets(args.host, known)
-    op = envlib.OnePassword()
+    patience = args.ask_after if args.ask_after and interactive() else None
+    op = envlib.OnePassword(patience=patience, ask=ask_to_wait)
     try:
         wanted = desired(op, targets)
+    except envlib.OnePasswordSkipped:
+        print("Skipped the .env sync: the hosts keep their current .env files.", file=sys.stderr)
+        return 0
     except envlib.OnePasswordError as error:
         print(f"1Password: {error}", file=sys.stderr)
         return 1
@@ -189,6 +219,9 @@ def main(argv=None):
     one.add_argument("--dry-run", action="store_true")
     one.add_argument("--show", action="store_true", help="print values instead of their lengths")
     one.add_argument("--user", help="SSH user, if not your local user")
+    one.add_argument("--ask-after", type=float, default=0, metavar="SECONDS",
+                     help="when 1Password has not answered by then, ask whether to keep waiting or skip "
+                          "(needs a terminal; 0 never asks)")
     two = commands.add_parser("import", help="fill the Environments from the current .env files")
     two.add_argument("--apply", action="store_true", help="write to 1Password (default: dry run)")
     two.add_argument("--user", help="SSH user, if not your local user")

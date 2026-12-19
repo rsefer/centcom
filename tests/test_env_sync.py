@@ -1,6 +1,8 @@
+import os
 import sys
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from op_fixture import FakeOp  # noqa: E402
@@ -21,6 +23,44 @@ class SyncTests(Hosts, FakeOp):
         self.assertEqual(self.env("southcom"), "HOST=southcom\nBOTH=mine\nONLY=x\nSHARED=s\n")
         self.assertEqual(self.env("northcom"), "HOST=northcom\nBOTH=shared\nSHARED=s\n")
         self.assertIn("northcom: 2 added, 0 replaced, 0 unchanged; added: BOTH, SHARED", out)
+
+    def slow_sync(self, answers, *extra, delay="0.6"):
+        """A sync whose `op` takes `delay` seconds, run at a terminal that types `answers`."""
+        self.set_environment("CENTCOM", {"K": "v"})
+        os.environ["FAKE_OP_DELAY"] = delay
+        with patch.object(env_sync, "interactive", return_value=True):
+            return self.sync("--host", "southcom", "--ask-after", "0.1", *extra, stdin=answers)
+
+    def test_a_slow_1password_asks_and_skipping_carries_on_untouched(self):
+        code, out, err = self.slow_sync("s\n")
+        self.assertEqual(code, 0)
+        self.assertIn("1Password has not answered", out)
+        self.assertIn("Skipped the .env sync", err)
+        self.assertEqual(self.env("southcom"), "HOST=southcom\n")
+
+    def test_a_slow_1password_can_be_waited_for_and_asks_only_once(self):
+        code, out, _ = self.slow_sync("junk\nw\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("1Password has not answered"), 1)
+        self.assertEqual(self.env("southcom"), "HOST=southcom\nK=v\n")
+
+    def test_aborting_or_closing_the_terminal_stops_with_an_error(self):
+        for answers in ("a\n", ""):
+            code, _, err = self.slow_sync(answers)
+            self.assertEqual(code, 1, answers)
+            self.assertIn("stopped while 1Password was waiting", err)
+        self.assertEqual(self.env("southcom"), "HOST=southcom\n")
+
+    def test_never_asks_without_a_terminal_or_when_1password_is_quick(self):
+        self.set_environment("CENTCOM", {"K": "v"})
+        os.environ["FAKE_OP_DELAY"] = "0.4"
+        code, out, _ = self.sync("--host", "southcom", "--ask-after", "0.1")
+        self.assertEqual(code, 0)
+        self.assertNotIn("has not answered", out)
+        os.environ["FAKE_OP_DELAY"] = "0"
+        with patch.object(env_sync, "interactive", return_value=True):
+            code, out, _ = self.sync("--host", "northcom", "--ask-after", "30")
+        self.assertEqual((code, "has not answered" in out), (0, False))
 
     def test_local_has_no_file_to_sync(self):
         self.set_environment("CENTCOM", {"SHARED": "s"})

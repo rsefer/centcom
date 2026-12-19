@@ -8,7 +8,8 @@ import unittest
 import unittest.mock
 
 FAKE_OP = r'''#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
+time.sleep(float(os.environ.get("FAKE_OP_DELAY", "0")))
 state_path = os.environ["FAKE_OP_STATE"]
 state = json.load(open(state_path))
 state.setdefault("calls", []).append({"args": sys.argv[1:], "account": os.environ.get("OP_ACCOUNT")})

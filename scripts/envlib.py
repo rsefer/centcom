@@ -175,24 +175,50 @@ class OnePasswordError(Exception):
     pass
 
 
-class OnePassword:
-    """The 1Password Environments, through the `op` CLI (2.43 or later)."""
+class OnePasswordSkipped(OnePasswordError):
+    """The person chose to carry on without 1Password while `op` was waiting for approval."""
 
-    def __init__(self):
+
+class OnePassword:
+    """The 1Password Environments, through the `op` CLI (2.43 or later).
+
+    `op` can wait indefinitely for an approval on another screen (the desktop app's
+    biometric prompt). With `patience` seconds and an `ask` function, a call that takes
+    longer asks once what to do: ask(patience) returns "wait" (keep going, and never ask
+    again), "skip" (raises OnePasswordSkipped) or anything else (raises OnePasswordError).
+    """
+
+    def __init__(self, patience=None, ask=None):
         self.environ = dict(os.environ)
         self.environ.setdefault("OP_ACCOUNT", OP_ACCOUNT)
         self._ids = None
+        self.patience, self.ask = patience, ask
 
     def run(self, *args, stdin=None):
         try:
-            result = subprocess.run(["op", *args], input=stdin, capture_output=True, text=True,
-                                    env=self.environ)
+            process = subprocess.Popen(["op", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True, env=self.environ)
         except FileNotFoundError:
             raise OnePasswordError("the 1Password CLI (op) is not installed") from None
-        if result.returncode:
-            message = result.stderr.strip().splitlines()
+        while True:
+            try:
+                stdout, stderr = process.communicate(stdin, timeout=self.patience)
+                break
+            except subprocess.TimeoutExpired:
+                stdin = None  # already sent
+                answer = self.ask(self.patience) if self.ask else "wait"
+                if answer == "wait":
+                    self.patience = None
+                    continue
+                process.kill()
+                process.communicate()
+                if answer == "skip":
+                    raise OnePasswordSkipped("skipped while 1Password was waiting for approval") from None
+                raise OnePasswordError("stopped while 1Password was waiting for approval") from None
+        if process.returncode:
+            message = stderr.strip().splitlines()
             raise OnePasswordError(message[-1] if message else "op failed")
-        return json.loads(result.stdout) if result.stdout.strip() else None
+        return json.loads(stdout) if stdout.strip() else None
 
     def ids(self):
         if self._ids is None:

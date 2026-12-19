@@ -108,6 +108,11 @@ already lacked before this commit, and commented-out samples, are not checked.
 Add a key to the hosts with `make env-set KEY=<name> HOST=all`. `make deploy` first runs
 `make env-sync` for its hosts, which writes the 1Password values into each `.env`
 (`SKIP_ENV_SYNC=1` skips it); see [Environment and secrets](environment.md).
+When the 1Password CLI has not answered after 20 seconds (usually the app waiting for a
+biometric approval on a Mac you are not at, as when you deploy from a phone over Rex),
+the deploy asks at the terminal: `w` keeps waiting and syncs, `s` skips the sync and
+deploys with the hosts' current `.env`, `a` aborts. Change the delay with
+`ASK_AFTER=60`, or `ASK_AFTER=0` to never ask. Without a terminal it simply waits.
 
 When a commit renames a key, add the new name to every host first and keep the
 old one until the deploy is verified. Rolling back runs the older code, which

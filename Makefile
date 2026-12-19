@@ -28,8 +28,8 @@ setup-cron: ## Install or verify the cron jobs
 reload: ## Pull, build, and restart the full stack (run on the Pi)
 	./scripts/reload.sh
 
-deploy: ## Sync .env from 1Password, then deploy published GitHub changes: make deploy [HOST=host] [BRANCH=main] [BACKUP=1] [SKIP_ENV_SYNC=1]
-	$(if $(SKIP_ENV_SYNC),@echo "Skipping the 1Password .env sync",python3 scripts/env-sync.py sync --host "$(or $(HOST),all)")
+deploy: ## Sync .env from 1Password, then deploy published GitHub changes: make deploy [HOST=host] [BRANCH=main] [BACKUP=1] [SKIP_ENV_SYNC=1] [ASK_AFTER=20]
+	$(if $(SKIP_ENV_SYNC),@echo "Skipping the 1Password .env sync",python3 scripts/env-sync.py sync --host "$(or $(HOST),all)" --ask-after "$(or $(ASK_AFTER),20)")
 	DEPLOY_BACKUP="$(BACKUP)" ./scripts/remote-deploy.sh "$(or $(HOST),all)" "$(or $(BRANCH),main)"
 
 rollback: ## Return hosts to their previous deploy (or a commit) without pulling images: make rollback [HOST=host] [BRANCH=main] [TO=commit]

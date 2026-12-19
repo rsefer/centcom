@@ -60,6 +60,10 @@ make env-sync HOST=southcom
 
 `make deploy` runs the sync for its hosts first and stops if it fails (1Password locked,
 a host unreachable). `SKIP_ENV_SYNC=1 make deploy` skips it.
+If `op` has not answered after 20 seconds and there is a terminal, the deploy asks whether
+to keep waiting, skip the sync (the hosts keep their current files) or abort; see
+[Deploying](deploying.md). Skip it only when no `.env` value has changed since the last
+sync.
 
 - Run on your workstation; the hosts are only reached over SSH, as for a deploy.
 - It upserts and **never deletes**. A key a file has that 1Password lacks is listed as
