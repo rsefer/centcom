@@ -49,7 +49,10 @@ holds data, southcom above all, then needs `make restore-host` on it
 Before running it:
 
 1. A new host needs `docker-compose.<name>.yml` and an entry in `hosts` in
-   `services.toml`; commit and push to `main`. A replacement already has both.
+   `services.toml`: `make add-host HOST=<name>` writes both (a status agent and a Beszel
+   agent), plus the `TAILSCALE_IP_<NAME>` line in `.env.sample`, a row in the table above
+   and the README diagram. Add what the host runs to its file and to the services' `placement`,
+   then commit and push to `main`. A replacement already has both.
 2. Flash Raspberry Pi OS Lite with Raspberry Pi Imager, setting a login user,
    your SSH key (or a password) and Wi-Fi/Ethernet. The hostname does not
    matter; the script sets it.

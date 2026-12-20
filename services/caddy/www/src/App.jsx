@@ -54,7 +54,7 @@ async function fetchHostStatus(host) {
 			throw new Error(`HTTP ${response.status}`);
 		}
 		const data = await response.json();
-		if (data.host !== host && !(host === 'northcom' && data.host === 'centcom')) {
+		if (data.host !== host) {
 			throw new Error('Unexpected status host');
 		}
 		return { host: data.host, data };
@@ -94,7 +94,7 @@ function useHostStatus() {
 			const hosts = await Promise.all(STATUS_HOSTS.map(fetchHostStatus));
 			if (active) {
 				setResult({
-					hosts: hosts[0].host === 'centcom' ? hosts.slice(0, 1) : hosts,
+					hosts,
 					checkedAt: new Date(),
 				});
 			}

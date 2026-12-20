@@ -12,12 +12,9 @@ services:
       retries: 3
       start_period: 30s
     environment:
-      STATUS_HOST: centcom
       VPN_DOMAIN: ${VPN_DOMAIN}
     env_file:
       - ../caddy/generated/status.env
-    ports:
-      - "${TAILSCALE_IP_NORTHCOM:?Set TAILSCALE_IP_NORTHCOM}:18086:8080"
     volumes:
       - ../../scripts/status-agent.py:/app/status-agent.py:ro
       - ../../scripts/check-services.py:/app/check-services.py:ro

@@ -16,11 +16,6 @@ services:
     extends:
       file: services/caddy/generated/northcom.compose.yaml
       service: status-agent
-    environment:
-      STATUS_HOST: northcom
-    volumes:
-      - ./scripts/status-agent.py:/app/status-agent.py:ro
-      - ./scripts/check-services.py:/app/check-services.py:ro
 
   pihole:
     extends:
