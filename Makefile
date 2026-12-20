@@ -2,10 +2,14 @@
 
 ENV_SYNC_HOSTS := all
 
-.PHONY: diagram new-host provision policy-diff policy-check policy-apply help harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill restore-host test dashboard-test dashboard-build
+.PHONY: diagram add-host new-host provision policy-diff policy-check policy-apply help harden clone-disk setup-cron reload deploy rollback check-hosts check-images bump check-services sync-tailscale-ips env-set env-unset env-sync env-import check-tailscale-dns sync-tailscale-dns install-dns-failover check-proxy generate new-service dns-records boot-recover freshrss-categories beszel-monitors backup backup-vaultwarden backup-infra restore-drill restore-host test dashboard-test dashboard-build
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+
+add-host: ## Add a host to the repo: its Compose file, services.toml entry, .env.sample key and docs: make add-host HOST=westcom [DRY_RUN=1]
+	@test -n "$(HOST)" || { echo "Usage: make add-host HOST=<name> [DRY_RUN=1]" >&2; exit 2; }
+	python3 scripts/add-host.py "$(HOST)" $(if $(DRY_RUN),--dry-run)
 
 new-host: ## Provision a fresh Pi as a centcom host over SSH: make new-host HOST=eastcom [ADDR=raspberrypi.local] [SSH_USER=pi]
 	SSH_USER="$(SSH_USER)" ./scripts/new-host.sh "$(HOST)" $(ADDR)

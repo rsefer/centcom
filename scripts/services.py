@@ -297,10 +297,13 @@ def compose_bindings(config, host):
     address = ip_ref(host)
     lines = [HEADER.rstrip(), "services:"]
 
-    def binding(name, directory, ports, override=False):
+    def binding(name, directory, ports, override=False, environment=None):
         lines.extend([f"  {name}:", "    extends:",
-                      f"      file: ../../{directory}/compose.yaml", f"      service: {name}",
-                      "    ports:" + (" !override" if override else "")])
+                      f"      file: ../../{directory}/compose.yaml", f"      service: {name}"])
+        if environment:
+            lines.append("    environment:")
+            lines.extend(f"      {key}: {value}" for key, value in environment.items())
+        lines.append("    ports:" + (" !override" if override else ""))
         lines.extend(f"      - {json.dumps(port)}" for port in ports)
 
     if host in config["proxy"].values():
@@ -308,7 +311,7 @@ def compose_bindings(config, host):
                                    f"{address}:443:443/udp"], override=True)
     status_name, status_port = config["status"]["container"].split(":")
     binding(status_name, "status", [f"{address}:{config['status']['port']}:{status_port}"],
-            override=True)
+            override=True, environment={"STATUS_HOST": host})
     for name, service in config["services"].items():
         if "container" not in service:
             continue
