@@ -17,6 +17,18 @@ SKIP = shutil.ignore_patterns(".git", ".env", "node_modules", "dist", "data", "e
                               "generated", "services.json", "__pycache__")
 
 
+# Services that differ from the default of the shared proxy network only.
+PRIVATE_NETWORKS = {
+    "doop": {"caddy_net", "doop_net"},
+    "doop-db": {"doop_net"},
+    "nutrition": {"caddy_net", "nutrition_net"},
+    "nutrition-db": {"nutrition_net"},
+    "karakeep": {"caddy_net", "karakeep_net", "karakeep_browser"},
+    "karakeep-meili": {"karakeep_net"},
+    "karakeep-chrome": {"karakeep_browser"},
+}
+
+
 class ComposeConfigTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -95,7 +107,12 @@ class ComposeConfigTests(unittest.TestCase):
                         # dev runs agent code: its own network, never the shared proxy one.
                         self.assertEqual(set(service["networks"]), {"dev_net"}, name)
                     elif name != "beszel-agent":
-                        self.assertEqual(set(service["networks"]), {"caddy_net"}, name)
+                        self.assertEqual(set(service["networks"]),
+                                         PRIVATE_NETWORKS.get(name, {"caddy_net"}), name)
+                if host == "southcom":
+                    networks = self.config(host)["networks"]
+                    for name in ("doop_net", "nutrition_net", "karakeep_net"):
+                        self.assertTrue(networks[name].get("internal"), name)
 
     def test_northcom_reuses_caddy_with_correct_paths_and_upstreams(self):
         config = self.config("northcom")

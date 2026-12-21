@@ -109,7 +109,7 @@ them, nothing is sent and nothing fails.
 | DNS failover not running | `alert-watch.py`, on the probe host | `dns-failover.py` has not completed a run (each completed run rewrites `/var/lib/centcom-dns-failover/state.json`) for 10 minutes: the timer stopped, runs are failing, or the host's Tailscale is down. Skipped where the timer was never installed |
 | Disk nearly full | `alert-watch.py`, on each host | A filesystem holding `/`, `/var/lib/docker` or `~/centcom-backups` is at 85% or more for 15 minutes; it clears below 80% |
 | Restore drill overdue | `alert-watch.py`, on each host | No passing drill in `~/centcom-backups/.last-drill` for 45 days |
-| Images behind | `check-images.py`, weekly from cron on each host | A container's tag has a newer build in its registry, or a pinned image is behind its newest upstream release; see [Checking for outdated images](deploying.md#checking-for-outdated-images). Reports only, never deploys |
+| Images behind | `check-images.py`, weekly from cron on each host, one email for all hosts | A container's tag has a newer build in its registry, or a pinned image is behind its newest upstream release; see [Checking for outdated images](deploying.md#checking-for-outdated-images). Reports only, never deploys |
 | Host or application down | `alert-watch.py`, on one host (and eastcom for that host) | Still failing after 3 runs (15 minutes) |
 
 `alert-watch.py` runs from cron every 5 minutes on every host; `setup-cron.sh`

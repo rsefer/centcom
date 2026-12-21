@@ -361,7 +361,8 @@ class StandbyProxy(unittest.TestCase):
         self.assertTrue(self.rows(None, 13.2)["standby:cert"]["active"])
         self.assertIn("13 days", self.rows(None, 13.2)["standby:cert"]["detail"])
         rows = self.rows("tls", None)
-        self.assertFalse(rows["standby:cert"]["active"] or rows["primary:cert"]["active"])
+        # No row at all, so an alert already raised is not reported as recovered.
+        self.assertEqual(set(rows), {"standby:proxy"})
 
     def test_each_proxys_certificate_alerts_on_its_own(self):
         rows = self.rows(None, 60, primary_days=9.4)

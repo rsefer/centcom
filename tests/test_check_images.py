@@ -1,4 +1,5 @@
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -113,6 +114,30 @@ class CheckImagesTests(unittest.TestCase):
         self.assertIn("Nothing is known to be behind.", images.render(1, 1, [], [], ["a: down"]))
 
 
+class DigestTests(unittest.TestCase):
+    NOW = datetime.datetime(2026, 12, 21, 14, tzinfo=datetime.timezone.utc)
+
+    def result(self, behind, time="2026-12-21T13:00:00Z"):
+        return {"time": time, "checked": 3, "behind": behind}
+
+    def test_one_line_per_image_names_every_host(self):
+        line = "pihole/pihole:latest has a newer build in its registry"
+        count, text = images.digest({"northcom": self.result([line]), "southcom": self.result([]),
+                                     "eastcom": self.result([line])}, self.NOW)
+        self.assertEqual(count, 1)
+        self.assertEqual(text.count(line), 1)
+        self.assertIn(f"{line} [northcom, eastcom]", text)
+
+    def test_hosts_without_a_current_result_are_listed(self):
+        count, text = images.digest({"northcom": "status agent unreachable (timed out)",
+                                     "southcom": self.result(["x"], "2026-12-14T13:00:00Z"),
+                                     "eastcom": {"time": None}}, self.NOW)
+        self.assertEqual(count, 0)
+        self.assertIn("northcom: status agent unreachable", text)
+        self.assertIn("southcom: last checked 2026-12-14", text)
+        self.assertIn("eastcom: no image check is recorded", text)
+
+
 class LocalEmailTests(unittest.TestCase):
     def run_main(self, argv, report, sent=True):
         alerts = mock.Mock()
@@ -141,7 +166,7 @@ class LocalEmailTests(unittest.TestCase):
 
     def test_local_run_publishes_the_result_for_live_status(self):
         self.run_main(["--local"], images.parse(OUTPUT))
-        count, builds, behind = self.publish.call_args.args
+        count, builds, behind, _ = self.publish.call_args.args
         self.assertEqual(count, 5)
         self.assertEqual(len(builds), 1)
         self.assertEqual(len(behind), 1)

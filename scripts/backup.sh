@@ -10,6 +10,10 @@
 #   BACKUP_RETENTION  Days to retain local backups (default: 100)
 #   BACKUP_S3_BUCKET  S3 bucket name; S3 sync is skipped when unset
 #   BACKUP_S3_PREFIX  Key prefix inside the bucket (default: centcom)
+#   BACKUP_AGE_RECIPIENT  age public key(s), age1..., separated by commas or spaces.
+#                         When set, the S3 and replica copies are encrypted
+#                         (name.tar.gz.age); local copies stay plain. Restores and
+#                         drills need BACKUP_AGE_IDENTITY. See docs/backups.md.
 #   BACKUP_REPLICA_HOST  SSH target (e.g. northcom.local) that also receives each
 #                        backup, so a copy survives losing this host's disk; copying
 #                        is skipped when unset. Needs key-based SSH from this host.
@@ -38,6 +42,7 @@ if [ -f .env ]; then
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-$(env_get BACKUP_S3_PREFIX)}"
 	BACKUP_REPLICA_HOST="${BACKUP_REPLICA_HOST:-$(env_get BACKUP_REPLICA_HOST)}"
 	BACKUP_REPLICA_DIR="${BACKUP_REPLICA_DIR:-$(env_get BACKUP_REPLICA_DIR)}"
+	BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-$(env_get BACKUP_AGE_RECIPIENT)}"
 	# The aws-cli container gets its own credentials only, not the rest of .env.
 	for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION; do
 		value="$(env_get "$key")"
@@ -61,6 +66,9 @@ on_exit() {
 	status=$?
 	if type restart_services >/dev/null 2>&1; then
 		restart_services || true
+	fi
+	if [ -n "${encrypted_root:-}" ]; then
+		rm -rf "$encrypted_root"
 	fi
 	if [ "$status" -ne 0 ]; then
 		notify_failure "$status"
@@ -302,8 +310,40 @@ if [ -n "$failures" ]; then
 	echo "Backup incomplete:$failures; syncing what succeeded, not pruning older backups" >&2
 fi
 
+# What leaves this host: the backup directory itself, or an encrypted copy of it
+# when BACKUP_AGE_RECIPIENT is set. Nothing is sent if encrypting fails.
+upload_dir="$BACKUP_DIR"
+if [ -n "${BACKUP_S3_BUCKET:-}${BACKUP_REPLICA_HOST:-}" ]; then
+	if [ -z "${BACKUP_AGE_RECIPIENT:-}" ]; then
+		echo "Warning: BACKUP_AGE_RECIPIENT is not set; off-site copies are not encrypted"
+	else
+		encrypted_root="$BACKUP_ROOT/.encrypted-$TIMESTAMP"
+		mkdir -p "$encrypted_root/$TIMESTAMP"
+		echo "Encrypting the off-site copy"
+		if docker run --rm -e "RECIPIENTS=$(printf '%s' "$BACKUP_AGE_RECIPIENT" | tr ',' ' ')" \
+			-v "$BACKUP_DIR":/in:ro -v "$encrypted_root/$TIMESTAMP":/out alpine sh -c '
+			set -eu
+			apk add --no-cache age >/dev/null
+			args=""
+			for recipient in $RECIPIENTS; do args="$args -r $recipient"; done
+			for file in /in/*.tar.gz; do
+				[ -e "$file" ] || continue
+				age $args -o "/out/${file##*/}.age" "$file"
+				chmod 644 "/out/${file##*/}.age"
+			done
+			[ ! -f /in/INCOMPLETE ] || cp /in/INCOMPLETE /out/
+		'; then
+			upload_dir="$encrypted_root/$TIMESTAMP"
+		else
+			echo "✗ Encryption failed; nothing was sent off this host" >&2
+			failures="$failures encrypt"
+			upload_dir=""
+		fi
+	fi
+fi
+
 # Sync the new backup to S3 using the stack's existing AWS credentials.
-if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
+if [ -n "${BACKUP_S3_BUCKET:-}" ] && [ -n "$upload_dir" ]; then
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX:-centcom}"
 	host="$(hostname -s)"
 	case "$host" in
@@ -315,19 +355,19 @@ if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
 	BACKUP_S3_PREFIX="${BACKUP_S3_PREFIX%/}/$host"
 	echo "Syncing to s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/$TIMESTAMP/"
 	if ! docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
-		-v "$BACKUP_DIR":/backup:ro amazon/aws-cli:2.27.49 \
+		-v "$upload_dir":/backup:ro amazon/aws-cli:2.27.49 \
 		s3 sync /backup "s3://$BACKUP_S3_BUCKET/$BACKUP_S3_PREFIX/$TIMESTAMP/" --no-progress; then
 		echo "✗ S3 sync failed"
 		failures="$failures s3-sync"
 	fi
-else
+elif [ -z "${BACKUP_S3_BUCKET:-}" ]; then
 	echo "BACKUP_S3_BUCKET is not set; skipping S3 sync"
 fi
 
 # Copy the new backup to another host so one dead disk does not take the backups
 # with it. A tar stream over SSH needs nothing but sh and tar on the other end; the
 # copy lands in a staging directory and is moved into place only when complete.
-if [ -n "${BACKUP_REPLICA_HOST:-}" ]; then
+if [ -n "${BACKUP_REPLICA_HOST:-}" ] && [ -n "$upload_dir" ]; then
 	replica_dir="${BACKUP_REPLICA_DIR:-centcom-backups-replica/$(hostname -s)}"
 	case "$BACKUP_REPLICA_HOST$replica_dir" in
 		*[!a-zA-Z0-9._@/-]*)
@@ -345,7 +385,7 @@ if [ -n "${BACKUP_REPLICA_HOST:-}" ]; then
 			*) replica_base="\$HOME/$replica_dir" ;;
 		esac
 		echo "Copying to $BACKUP_REPLICA_HOST:$replica_dir/$TIMESTAMP/"
-		if ! tar -C "$BACKUP_ROOT" -cf - "$TIMESTAMP" | ssh -o BatchMode=yes -o ConnectTimeout=10 \
+		if ! tar -C "$(dirname "$upload_dir")" -cf - "$TIMESTAMP" | ssh -o BatchMode=yes -o ConnectTimeout=10 \
 			"$BACKUP_REPLICA_HOST" "set -eu; d=\"$replica_base\"; mkdir -p \"\$d\"; chmod 700 \"\$d\"; \
 rm -rf \"\$d/.incoming\"; mkdir \"\$d/.incoming\"; tar -C \"\$d/.incoming\" -xf -; \
 rm -rf \"\$d/$TIMESTAMP\"; mv \"\$d/.incoming/$TIMESTAMP\" \"\$d/$TIMESTAMP\"; rmdir \"\$d/.incoming\"; \

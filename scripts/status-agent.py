@@ -70,7 +70,11 @@ def images_status():
                 or not isinstance(behind, list) or not all(isinstance(line, str) for line in behind)):
             raise ValueError("invalid images marker")
         datetime.fromisoformat(data["time"].replace("Z", "+00:00"))
-        return {"time": data["time"], "checked": data["checked"], "behind": [line[:200] for line in behind[:20]]}
+        result = {"time": data["time"], "checked": data["checked"], "behind": [line[:200] for line in behind[:20]]}
+        unchecked = data.get("unchecked")
+        if isinstance(unchecked, list) and unchecked:
+            result["unchecked"] = [str(line)[:200] for line in unchecked[:20]]
+        return result
     except FileNotFoundError:
         return {"time": None}
     except (OSError, ValueError, TypeError, AttributeError) as error:

@@ -3,11 +3,11 @@
 # Encrypted, standalone backup of the Vaultwarden vault. Runs daily from cron on the
 # host that runs Vaultwarden (southcom), separately from scripts/backup.sh.
 #
-# Why separate: backup.sh skips its S3 upload when any part of the run fails, and its
-# archives are not encrypted. This job snapshots the live database (SQLite .backup,
+# Why separate: backup.sh is a large job with many parts, so the vault gets its own
+# schedule, alert and key. This job snapshots the live database (SQLite .backup,
 # no downtime, checked with PRAGMA integrity_check), adds the RSA keys, attachments,
 # sends and config, and encrypts everything with age to your PUBLIC key. Only the
-# holder of the matching private key can open it, so S3 holds nothing readable.
+# holder of the matching private key can open the files this job writes.
 #
 # Configuration (via .env or environment):
 #   VAULTWARDEN_AGE_RECIPIENT  age public key(s), age1..., separated by commas or

@@ -270,6 +270,28 @@ class Main(unittest.TestCase):
             self.assertEqual((marker["source"], marker["backup"]), ("s3", "20261205-031500"))
 
 
+class Decrypt(unittest.TestCase):
+    def test_plain_backup_needs_no_key_and_runs_nothing(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(drill, "docker") as docker:
+            (Path(temp) / "caddy_data.tar.gz").touch()
+            drill.decrypt_backup({}, temp)
+        docker.assert_not_called()
+
+    def test_encrypted_backup_without_a_key_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "caddy_data.tar.gz.age").touch()
+            with self.assertRaisesRegex(RuntimeError, "BACKUP_AGE_IDENTITY"):
+                drill.decrypt_backup({}, temp)
+
+    def test_key_is_passed_in_the_environment_not_the_command_line(self):
+        with tempfile.TemporaryDirectory() as temp, \
+             mock.patch.object(drill, "docker", return_value=completed()) as docker:
+            (Path(temp) / "caddy_data.tar.gz.age").touch()
+            drill.decrypt_backup({"BACKUP_AGE_IDENTITY": "AGE-SECRET-KEY-1TEST"}, temp)
+        self.assertNotIn("AGE-SECRET-KEY-1TEST", " ".join(docker.call_args.args))
+        self.assertEqual(docker.call_args.kwargs["env"]["BACKUP_AGE_IDENTITY"], "AGE-SECRET-KEY-1TEST")
+
+
 class S3(unittest.TestCase):
     def test_downloads_the_newest_timestamp_for_this_host(self):
         listing = completed(stdout="                           PRE 20261101-031500/\n"

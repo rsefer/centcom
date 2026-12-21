@@ -61,10 +61,12 @@ def load(name, file):
 
 policy = load("tailscale_policy", "tailscale-policy.py")
 sync = load("sync_tailscale_dns", "sync-tailscale-dns.py")
-send_email = load("alerts", "alerts.py").send_email
+alerts = load("alerts", "alerts.py")
+send_email = alerts.send_email
 proxy_failover = load("proxy_failover", "proxy-failover.py")
 
 API_FAILURES_BEFORE_ALERT = 3
+UNSENT_KEPT = 20  # messages held for retry while email is failing
 
 
 # --- Probe -----------------------------------------------------------------
@@ -311,18 +313,25 @@ def main():
 
     if args.dry_run:
         return 0
-    if messages or proxy_messages:
-        summary = "\n".join("* " + m for m in messages + proxy_messages)
+    unsent = state.pop("unsent", [])
+    if unsent or messages or proxy_messages:
+        summary = "\n".join("* " + m for m in unsent + messages + proxy_messages)
         up = [h for h, e in hosts.items() if e["up"]]
         status = f"\n\nPi-hole state: {', '.join(f'{h}={'up' if e['up'] else 'DOWN'}' for h, e in hosts.items())}"
         if proxy_changed:
             subject = f"[centcom] proxy failover: DNS now points at the {proxy_changed} proxy"
+        elif not (messages or proxy_messages):
+            subject = "[centcom] delayed DNS failover notice"
         elif proxy_messages and not messages:
             subject = "[centcom] proxy failover status"
         else:
             subject = (f"[centcom] DNS {'degraded' if len(up) < len(hosts) else 'status'}: "
                        + ("none healthy" if not up else f"{len(up)}/{len(hosts)} healthy"))
-        send_email(env, subject, summary + status + f"\n\nChecked from {socket.gethostname()}.\n")
+        sent = send_email(env, subject, summary + status + f"\n\nChecked from {socket.gethostname()}.\n")
+        # Changes are reported once, so a failed send is kept and retried on later runs.
+        if not sent and alerts.configured(env):
+            stamp = f"{datetime.datetime.now():%F %H:%M}"
+            state["unsent"] = (unsent + [f"[{stamp}] {m}" for m in messages + proxy_messages])[-UNSENT_KEPT:]
     directory.mkdir(parents=True, exist_ok=True)
     # Written to a temporary file and moved into place, so a power cut cannot leave half a file.
     # alert-watch.py reads this file's modification time as the heartbeat of a completed run.

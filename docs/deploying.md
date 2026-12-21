@@ -61,15 +61,16 @@ application. An unreachable registry or GitHub is listed as "could not check", a
 `GITHUB_TOKEN` raises GitHub's 60 requests an hour limit. The command exits 1 when
 something is behind. `make check-images HOST=northcom.local` checks one SSH host.
 
-Every host also runs the check itself weekly (`check-images.py --local --email`,
-Mondays at 07:00 host time, installed by `setup-cron.sh` so `make deploy` adds it;
-the log is `~/centcom/check-images.log`). Each host checks only its own containers
-and emails the "behind" list to `DNS_ALERT_TO` when anything is behind (and
-nothing when all is current), with the same SMTP settings as the other
-[alerts](resilience.md#alerts). It only reports. `python3 scripts/check-images.py
---local` on a host shows the report without emailing. Each local run also leaves its
-result for the host's "Images" row on [Live status](dashboard.md), which turns amber
-when an image is behind and when no check has run for 10 days.
+Every host also runs the check itself weekly (`check-images.py --local`, Fridays
+at 14:00 host time; the log is `~/centcom/check-images.log`). Each host checks only
+its own containers. At 15:00, one host (the one that probes the others:
+`DNS_FAILOVER_HOST`) reads every host's result from its status agent and sends a
+single email to `DNS_ALERT_TO` when anything is behind, listing the hosts beside
+each image and any host it could not check (`check-images.py --digest --email`).
+`setup-cron.sh` installs both jobs, so `make deploy` adds them. It only reports.
+`python3 scripts/check-images.py --local` on a host fills in that host's "Images"
+row on [Live status](dashboard.md), which turns amber when an image is behind and
+when no check has run for 10 days.
 
 ### Bumping a pinned image
 

@@ -16,15 +16,17 @@ as "could not check", not as a problem. Set GITHUB_TOKEN to raise GitHub's
 60 requests an hour limit. Exits 1 when something is behind.
 
     check-images.py [host|all]        from the workstation, over SSH
-    check-images.py --local --email   on a host: check its own containers and
-                                      email what is behind
+    check-images.py --local           on a host: check its own containers
+    check-images.py --digest --email  one email covering every host's last result
 
-Cron runs the second form weekly on every host (setup-cron.sh installs it), so a
-stale image or an upstream release is noticed without remembering to look. It
+Cron runs the last two weekly on every host (setup-cron.sh installs them), so a
+stale image or an upstream release is noticed without remembering to look. A
+--local run leaves its result in the host's status volume, which the Live status
+page shows as the host's "Images" row. An hour later --digest reads every host's
+result from its status agent and emails them together; it does nothing except on
+the host that probes the others (see alert-watch.py), so one email is sent. It
 emails only when something is behind, using the SMTP_* and DNS_ALERT_* settings in
-.env (see alerts.py), and never changes or deploys anything. A --local run also
-leaves its result in the host's status volume, which the Live status page shows as the
-host's "Images" row. To act on what it reports, see bump-image.py (make bump).
+.env (see alerts.py). Nothing is ever changed or deployed. To act on what it reports, see bump-image.py (make bump).
 """
 
 import argparse
@@ -195,14 +197,15 @@ SECTIONS = (("Newer build of the same tag (make deploy pulls it)", 0),
             ("Could not check", 2))
 
 
-def publish_status(count, builds, behind):
+def publish_status(count, builds, behind, unchecked=()):
     """Copy the result into the volume the dashboard's status agent reads, as restore-drill.py does.
 
     Best effort: the report and exit status do not depend on it.
     """
     lines = [line.split(": ", 1)[-1] for line in builds] + [line.split(" (github.com", 1)[0] for line in behind]
     record = {"time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "checked": count, "behind": lines}
+              "checked": count, "behind": lines,
+              "unchecked": [line.split(": ", 1)[-1] for line in unchecked]}
     try:
         done = subprocess.run(
             ["docker", "run", "--rm", "-i", "-v", "centcom_status_data:/status", STATUS_IMAGE, "sh", "-c",
@@ -234,11 +237,81 @@ def email_body(report):
             "(scripts/check-images.py, weekly from cron; see docs/deploying.md.)\n")
 
 
+DIGEST_MAX_AGE = datetime.timedelta(days=2)  # older means this week's check did not run
+
+
+def fetch_status(ip, port):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"http://{ip}:{port}/", timeout=30) as response:
+        return json.load(response)
+
+
+def digest(results, now):
+    """Merge {host: images result or an error string} into one report.
+
+    Returns (number of distinct things behind, text). A line shared by several
+    hosts is listed once, with the hosts.
+    """
+    behind, problems = {}, []
+    for host, result in results.items():
+        if isinstance(result, str):
+            problems.append(f"{host}: {result}")
+            continue
+        try:
+            checked_at = datetime.datetime.fromisoformat(result["time"].replace("Z", "+00:00"))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            problems.append(f"{host}: no image check is recorded")
+            continue
+        if now - checked_at > DIGEST_MAX_AGE:
+            problems.append(f"{host}: last checked {checked_at:%F}; see ~/centcom/check-images.log")
+            continue
+        for line in result.get("behind", []):
+            behind.setdefault(line, []).append(host)
+        problems += [f"{host}: {line}" for line in result.get("unchecked", [])]
+    lines = [f"Image check across {', '.join(results)}."]
+    if behind:
+        lines += ["", "Behind:"] + [f"  - {line} [{', '.join(hosts)}]" for line, hosts in sorted(behind.items())]
+    else:
+        lines += ["", "Nothing is known to be behind."]
+    if problems:
+        lines += ["", "Could not check:"] + [f"  - {line}" for line in problems]
+    return len(behind), "\n".join(lines)
+
+
+def run_digest(email):
+    watch = load_script("alert_watch", "alert-watch.py")
+    env = watch.alerts.settings()
+    config = watch.registry.load()
+    host = socket.gethostname().split(".")[0]
+    sender = watch.probe_host_name(config, env)
+    if host != sender:
+        print(f"{sender} sends the image digest; nothing to do on {host}")
+        return 0
+    results = {}
+    for name in config["hosts"]:
+        ip = watch.registry.host_ip(config, env, name)
+        try:
+            if not ip:
+                raise ValueError("no Tailscale IP in .env")
+            results[name] = fetch_status(ip, config["status"]["port"])["images"]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            results[name] = f"status agent unreachable ({error})"
+    count, report = digest(results, datetime.datetime.now(datetime.timezone.utc))
+    print(report)
+    if not count:
+        return 0
+    if not email:
+        return 1
+    subject = f"centcom: {count} image(s) behind"
+    return 0 if watch.alerts.send_email(env, subject, email_body(report)) else 1
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="check-images.py", description=__doc__.split("\n")[0])
     parser.add_argument("host", nargs="?", default="all", help="an SSH host, or all (default)")
     parser.add_argument("--local", action="store_true", help="check this machine's containers, not over SSH")
     parser.add_argument("--email", action="store_true", help="email the report when something is behind")
+    parser.add_argument("--digest", action="store_true", help="report every host's last --local result together")
     try:
         args = parser.parse_args(argv[1:])
     except SystemExit as error:
@@ -246,6 +319,11 @@ def main(argv):
     if args.local and args.host != "all":
         print("--local checks this machine; do not name a host", file=sys.stderr)
         return 2
+    if args.digest:
+        if args.local or args.host != "all":
+            print("--digest covers every host; do not add --local or a host", file=sys.stderr)
+            return 2
+        return run_digest(args.email)
     reports = {}
     if args.local:
         reports[socket.gethostname().split(".")[0]] = collect_local()
@@ -279,7 +357,7 @@ def main(argv):
     report = render(count, len(reports), builds, behind, unchecked)
     print(report)
     if args.local and not any("unreachable" in r for r in reports.values()):
-        publish_status(count, builds, behind)
+        publish_status(count, builds, behind, unchecked)
     if not builds and not behind:
         return 0
     if args.email:

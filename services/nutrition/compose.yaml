@@ -14,6 +14,9 @@ services:
       service: networked-service
     image: ghcr.io/duartesantos8/opennutrition:${NUTRITION_VERSION:-0.3.3}
     container_name: nutrition
+    networks:
+      - caddy_net
+      - nutrition_net
     environment:
       DATABASE_URL: postgres://opennutrition:${NUTRITION_POSTGRES_PASSWORD}@nutrition-db:5432/opennutrition
       APP_URL: https://nutrition.${VPN_DOMAIN}
@@ -37,7 +40,10 @@ services:
   nutrition-db:
     extends:
       file: ../common/compose.yaml
-      service: networked-service
+      service: service-defaults
+    # Reachable by nutrition only, with no route out.
+    networks:
+      - nutrition_net
     image: postgres:17-alpine
     container_name: nutrition-db
     environment:
@@ -61,3 +67,5 @@ volumes:
 networks:
   caddy_net:
     external: true
+  nutrition_net:
+    internal: true

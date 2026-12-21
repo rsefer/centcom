@@ -9,6 +9,10 @@ services:
       service: networked-service
     image: ghcr.io/karakeep-app/karakeep:release
     container_name: karakeep
+    networks:
+      - caddy_net
+      - karakeep_net
+      - karakeep_browser
     environment:
       - DATA_DIR=/data
       - NEXTAUTH_URL=https://keep.${VPN_DOMAIN}
@@ -36,7 +40,10 @@ services:
   karakeep-chrome:
     extends:
       file: ../common/compose.yaml
-      service: networked-service
+      service: service-defaults
+    # Loads arbitrary pages: it needs the internet but not the other apps.
+    networks:
+      - karakeep_browser
     image: ghcr.io/karakeep-app/karakeep-chrome:release
     container_name: karakeep-chrome
     init: true
@@ -66,7 +73,10 @@ services:
   karakeep-meili:
     extends:
       file: ../common/compose.yaml
-      service: networked-service
+      service: service-defaults
+    # Reachable by karakeep only, with no route out.
+    networks:
+      - karakeep_net
     image: getmeili/meilisearch:v1.60.2
     container_name: karakeep-meili
     environment:
@@ -92,3 +102,6 @@ volumes:
 networks:
   caddy_net:
     external: true
+  karakeep_net:
+    internal: true
+  karakeep_browser:

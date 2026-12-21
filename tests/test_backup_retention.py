@@ -56,6 +56,46 @@ class BackupRetentionTests(unittest.TestCase):
             self.assertIn("failed parts:", marker)
             return result
 
+    def run_replicating_backup(self, encrypt_exit):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script_dir = root / "scripts"
+            script_dir.mkdir()
+            shutil.copy(BACKUP_SCRIPT, script_dir / "backup.sh")
+            copy_registry(script_dir)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            log = root / "docker.log"
+            docker = bin_dir / "docker"
+            docker.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" "$*" >> "$DOCKER_LOG"\n'
+                'case "$*" in\n'
+                '  "compose config --services") echo vaultwarden ;;\n'
+                f'  *age1test*) exit {encrypt_exit} ;;\n'
+                "esac\n"
+                "exit 0\n")
+            docker.chmod(0o755)
+            env = dict(os.environ, HOME=temp, BACKUP_ROOT=str(root / "backups"), DOCKER_LOG=str(log),
+                       BACKUP_S3_BUCKET="bkt", BACKUP_AGE_RECIPIENT="age1test",
+                       PATH=f"{bin_dir}:{os.environ['PATH']}")
+            result = subprocess.run(["sh", str(script_dir / "backup.sh")], env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(list((root / "backups").glob(".encrypted-*")), [])
+            return result, log.read_text()
+
+    def test_only_the_encrypted_copy_is_uploaded(self):
+        result, calls = self.run_replicating_backup(0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        upload = next(line for line in calls.splitlines() if "s3 sync" in line)
+        self.assertIn(".encrypted-", upload)
+
+    def test_nothing_is_uploaded_when_encryption_fails(self):
+        result, calls = self.run_replicating_backup(1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("amazon/aws-cli", calls)
+        self.assertIn("nothing was sent", result.stderr)
+
     def test_missing_volume_fails_the_run_and_marks_the_backup_incomplete(self):
         result = self.run_incomplete_backup(
             "caddy", '[ "$1 $2" != "volume inspect" ] || exit 1')
