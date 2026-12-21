@@ -342,7 +342,10 @@ def cert_days_left(domain, ip, now):
 
 
 def cert_row(role, name, domain, days):
-    expiring = days is not None and days < CERT_WARN_DAYS
+    """None when the certificate could not be read, which says nothing either way."""
+    if days is None:
+        return None
+    expiring = days < CERT_WARN_DAYS
     return {"key": f"{role}:cert", "label": f"{role} proxy certificate expiring", "active": expiring,
             "detail": (f"The {role} proxy {name} serves a certificate for {domain} that expires in "
                        f"{days:.0f} days. Caddy should renew it at 30; check its logs and the Route 53 "
@@ -375,7 +378,7 @@ def standby_rows(config, values, now):
     primary_ip = registry.host_ip(config, values, primary) if primary and primary != standby else None
     if primary_ip:
         rows.append(cert_row("primary", primary, domain, cert_days_left(domain, primary_ip, now)))
-    return rows
+    return [row for row in rows if row]
 
 
 def probe_host_name(config, values):

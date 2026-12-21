@@ -141,6 +141,22 @@ class MainSurvivesNetworkErrors(unittest.TestCase):
             self.assertIn("northcom", state["hosts"])
             self.assertFalse((Path(directory) / "state.tmp").exists())
 
+    def test_an_email_that_fails_to_send_is_retried(self):
+        import json, tempfile, urllib.error, unittest.mock as mock
+        error = urllib.error.URLError("timed out")
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(failover.alerts, "configured", return_value=True):
+            with mock.patch.object(failover, "send_email", return_value=False):
+                for _ in range(failover.API_FAILURES_BEFORE_ALERT):
+                    self.run_main(directory, error)
+            state = Path(directory) / "state.json"
+            self.assertEqual(len(json.loads(state.read_text())["unsent"]), 1)
+            with mock.patch.object(failover, "send_email", return_value=True) as send:
+                self.run_main(directory, error)
+            self.assertIn("could not be reconciled", send.call_args.args[2])
+            self.assertIn("delayed", send.call_args.args[1])
+            self.assertNotIn("unsent", json.loads(state.read_text()))
+
 
 if __name__ == "__main__":
     unittest.main()

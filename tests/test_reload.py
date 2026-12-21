@@ -30,7 +30,7 @@ class ReloadTests(unittest.TestCase):
                 '"~/centcom/scripts/backup.sh >> ~/centcom/backup.log 2>&1" '
                 '"*/5 * * * * python3 ~/centcom/scripts/alert-watch.py >> ~/centcom/alert-watch.log 2>&1" '
                 '"0 5 1 * * python3 ~/centcom/scripts/restore-drill.py >> ~/centcom/restore-drill.log 2>&1" '
-                '"0 7 * * 1 python3 ~/centcom/scripts/check-images.py --local --email >> ~/centcom/check-images.log 2>&1"\n'
+                '"0 14 * * 5 python3 ~/centcom/scripts/check-images.py --local >> ~/centcom/check-images.log 2>&1\n0 15 * * 5 python3 ~/centcom/scripts/check-images.py --digest --email >> ~/centcom/check-images.log 2>&1"\n'
             ),
             "docker": (
                 'if [ "$1" = compose ]; then\n'

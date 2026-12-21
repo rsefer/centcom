@@ -14,6 +14,9 @@ services:
       context: https://github.com/doop-design/doop.git#${DOOP_REF:-v0.19.0}
     image: centcom-doop:${DOOP_REF:-v0.19.0}
     container_name: doop
+    networks:
+      - caddy_net
+      - doop_net
     environment:
       DATABASE_URL: postgres://doop:${DOOP_POSTGRES_PASSWORD}@doop-db:5432/doop
       BETTER_AUTH_SECRET: ${DOOP_AUTH_SECRET}
@@ -32,7 +35,10 @@ services:
   doop-db:
     extends:
       file: ../common/compose.yaml
-      service: networked-service
+      service: service-defaults
+    # Reachable by doop only, with no route out.
+    networks:
+      - doop_net
     image: postgres:16-alpine
     container_name: doop-db
     environment:
@@ -56,3 +62,5 @@ volumes:
 networks:
   caddy_net:
     external: true
+  doop_net:
+    internal: true

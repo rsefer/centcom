@@ -13,15 +13,17 @@ volume or path) and checked:
 * every SQLite database in it passes PRAGMA integrity_check;
 * the files that service cannot run without are present (EXPECT below), plus a
   few row counts that rule out an empty database (Vaultwarden users, Pi-hole adlists);
+An off-site copy encrypted with BACKUP_AGE_RECIPIENT is decrypted first with
+BACKUP_AGE_IDENTITY, so a passing drill also proves the key works.
 It also checks that the newest encrypted Vaultwarden backup is a non-empty age
-file. It cannot decrypt it: that needs your private key, which does not live here.
+file. It cannot decrypt it: that needs your private key for that job.
 Postgres (Doop) is checked for its version and control files, not started.
 
 Prints the time taken, a rough floor for how long a restore of this host takes.
 The result goes to $BACKUP_ROOT/.last-drill, which scripts/alert-watch.py reads: a
 host with no passing drill for 45 days emails. A failing drill emails at once.
 Cron runs this monthly (setup-cron.sh). Settings come from .env like backup.sh:
-BACKUP_ROOT, BACKUP_S3_BUCKET, BACKUP_S3_PREFIX.
+BACKUP_ROOT, BACKUP_S3_BUCKET, BACKUP_S3_PREFIX, BACKUP_AGE_IDENTITY.
 """
 import argparse
 import datetime
@@ -240,6 +242,33 @@ def download_from_s3(env, destination, stamp=None):
     return stamp
 
 
+# Runs in a throwaway alpine container with the downloaded backup at /backup.
+DECRYPT = r'''
+set -eu
+apk add --no-cache age >/dev/null
+umask 077
+printf '%s\n' "$BACKUP_AGE_IDENTITY" > /tmp/identity
+for file in /backup/*.tar.gz.age; do
+	age -d -i /tmp/identity -o "${file%.age}" "$file"
+	chmod 644 "${file%.age}"
+	rm "$file"
+done
+'''
+
+
+def decrypt_backup(env, directory):
+    """Decrypt a downloaded backup's *.tar.gz.age files in place; a plain backup is left alone."""
+    if not any(Path(directory).glob("*.tar.gz.age")):
+        return
+    identity = env.get("BACKUP_AGE_IDENTITY")
+    if not identity:
+        raise RuntimeError("the backup is encrypted and BACKUP_AGE_IDENTITY is not set")
+    done = docker("run", "--rm", "-e", "BACKUP_AGE_IDENTITY", "-v", f"{directory}:/backup",
+                  "alpine", "sh", "-c", DECRYPT, env={**os.environ, "BACKUP_AGE_IDENTITY": identity})
+    if done.returncode:
+        raise RuntimeError(f"could not decrypt the backup: {done.stderr.strip()[-300:]}")
+
+
 def read_marker(path):
     try:
         return json.loads(Path(path).read_text())
@@ -286,6 +315,7 @@ def main(argv):
             root.mkdir(parents=True, exist_ok=True)
             scratch_dir = Path(tempfile.mkdtemp(prefix=".drill-", dir=root))
             label = download_from_s3(env, scratch_dir)
+            decrypt_backup(env, scratch_dir)
             directory = scratch_dir
         print(f"Restore drill on {host}: {source} backup {label}")
         results, extra = check_backup(directory)

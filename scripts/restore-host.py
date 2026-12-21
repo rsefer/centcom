@@ -24,7 +24,8 @@ untouched. Steps that cannot be automated (Karakeep's search reindex) are listed
 The `env` file in a backup is not restored: 1Password is the source of truth for .env.
 Settings come from .env like backup.sh: BACKUP_ROOT, BACKUP_S3_BUCKET, BACKUP_S3_PREFIX,
 BACKUP_REPLICA_HOST, BACKUP_REPLICA_DIR. A backup from S3 or the replica is downloaded
-into a scratch directory under BACKUP_ROOT first, which needs space for one backup.
+into a scratch directory under BACKUP_ROOT first, which needs space for one backup
+(twice that while decrypting). An encrypted one is decrypted with BACKUP_AGE_IDENTITY.
 """
 import argparse
 import importlib.util
@@ -192,6 +193,7 @@ def fetch(env, source, stamp, root, scratch):
         download_from_replica(env, stamp, scratch)
     else:
         drill.download_from_s3(env, scratch, stamp)
+    drill.decrypt_backup(env, scratch)
     return scratch
 
 

@@ -322,7 +322,7 @@ function CommandPalette({ open, onOpenChange }) {
 	}
 
 	function handleSearchKeyDown(event) {
-		if (event.key === 'Enter' && matches.length === 1) {
+		if (event.key === 'Enter' && matches.length > 0) {
 			event.preventDefault();
 			window.location.assign(serviceHref(matches[0]));
 		}
@@ -363,7 +363,7 @@ function CommandPalette({ open, onOpenChange }) {
 					</Text>
 				</VisuallyHidden>
 				<Text as="p" size="1" color="gray" mt="3">
-					Press <Kbd>Enter</Kbd> to open a single match. Press <Kbd>Esc</Kbd> to close.
+					Press <Kbd>Enter</Kbd> to open the first match. Press <Kbd>Esc</Kbd> to close.
 				</Text>
 			</Dialog.Content>
 		</Dialog.Root>

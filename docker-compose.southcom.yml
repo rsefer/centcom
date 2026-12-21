@@ -125,3 +125,11 @@ volumes:
 networks:
   caddy_net:
     external: true
+  # Private networks: databases, search and the browser stay off the shared one.
+  doop_net:
+    internal: true
+  nutrition_net:
+    internal: true
+  karakeep_net:
+    internal: true
+  karakeep_browser:
