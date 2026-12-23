@@ -55,6 +55,7 @@ class ComposeConfigTests(unittest.TestCase):
         env = dict(os.environ, TAILSCALE_IP_NORTHCOM="100.73.192.117",
                    TAILSCALE_IP_SOUTHCOM="100.97.91.90",
                    TAILSCALE_IP_EASTCOM="100.127.122.57",
+                   TAILSCALE_IP_WESTCOM="100.64.0.4",
                    PIHOLE_NORTHCOM_PASSWORD="primary-test",
                    PIHOLE_EASTCOM_PASSWORD="replica-test", VPN_DOMAIN="example.com",
                    DOOP_POSTGRES_PASSWORD="test-pg-password",
@@ -84,7 +85,7 @@ class ComposeConfigTests(unittest.TestCase):
         match = re.search(r"for service in ([a-z ]+); do", reload)
         self.assertIsNotNone(match, "reload.sh no longer waits for services in a loop")
         waited = match.group(1).split()
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "eastcom", "westcom"):
             services = self.config(host)["services"]
             for name in waited:
                 if name in services:
@@ -95,7 +96,7 @@ class ComposeConfigTests(unittest.TestCase):
                         self.assertIn("start_period", healthcheck)
 
     def test_shared_defaults_preserve_network_modes_without_adding_services(self):
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "eastcom", "westcom"):
             with self.subTest(host=host):
                 services = self.config(host)["services"]
                 self.assertNotIn("service-defaults", services)
@@ -149,6 +150,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
+                "STATUS_WESTCOM_UPSTREAM": "100.64.0.4:18086",
             },
             "southcom": {
                 "PIHOLE_UPSTREAM": f"{eastcom}:18085", "RSS_UPSTREAM": "rss:80",
@@ -162,6 +164,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "STATUS_NORTHCOM_UPSTREAM": f"{northcom}:18086",
                 "STATUS_SOUTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
+                "STATUS_WESTCOM_UPSTREAM": "100.64.0.4:18086",
             },
         }
         for host, upstreams in expected.items():
@@ -170,13 +173,13 @@ class ComposeConfigTests(unittest.TestCase):
                              upstreams, host)
 
     def test_status_agents_mount_the_service_registry(self):
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "eastcom", "westcom"):
             targets = {v["target"] for v in
                        self.config(host)["services"]["status-agent"]["volumes"]}
             self.assertTrue({"/app/services.py", "/app/services.toml"} <= targets, host)
 
     def test_status_agents_receive_registry_derived_resolvers_and_proxy_roles(self):
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "eastcom", "westcom"):
             environment = self.config(host)["services"]["status-agent"]["environment"]
             self.assertEqual(json.loads(environment["DNS_RESOLVERS"]), {
                 "primary": "100.73.192.117", "secondary": "100.127.122.57",
@@ -185,7 +188,7 @@ class ComposeConfigTests(unittest.TestCase):
             self.assertEqual(environment["DNS_STANDBY_PROXY"], "100.97.91.90")
 
     def test_status_agents_mount_selfheal_state_read_only(self):
-        for host in ("northcom", "southcom", "eastcom"):
+        for host in ("northcom", "southcom", "eastcom", "westcom"):
             volumes = {v["target"]: v for v in
                        self.config(host)["services"]["status-agent"]["volumes"]}
             self.assertEqual(volumes["/selfheal"]["source"], "/var/lib/centcom-selfheal", host)

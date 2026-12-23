@@ -109,6 +109,17 @@ class SelfHealTests(unittest.TestCase):
         self.assertEqual(len(list(self.state.glob("diag-*.log"))), 1)
         self.assertIn("rebooting: gateway down for 12 min", self.events())
 
+    def test_bounce_uses_the_last_interface_when_the_default_route_is_gone(self):
+        self.run_script(1)
+        ip = self.stubs / "ip"
+        ip.write_text(ip.read_text().replace("dev eth0", "dev eno1"))
+        self.run_script(1)
+        ip.write_text('#!/bin/sh\n[ "$1" = -4 ] || ' + RECORD + "\n")
+        self.flag("fail_gw")
+        self.flag("fail_wan")
+        self.run_script(3)
+        self.assertEqual(self.calls(), ["ip link set eno1 down", "ip link set eno1 up"])
+
     def test_wan_outage_is_logged_but_never_acted_on(self):
         self.flag("fail_wan")
         self.run_script(40)

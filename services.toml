@@ -18,7 +18,7 @@
 # Deploys run generation before building and starting the stack.
 
 # Hosts in dashboard order. Each needs a docker-compose.<host>.yml.
-hosts = ["northcom", "southcom", "eastcom"]
+hosts = ["northcom", "southcom", "eastcom", "westcom"]
 
 # Hosts running Caddy: DNS normally points at `primary`; `standby` is the
 # manual failover target (see docs/resilience.md).

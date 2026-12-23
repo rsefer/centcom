@@ -70,8 +70,9 @@ sys.exit(0 if d.get("BackendState") == "Running" and (d.get("Self") or {}).get("
 }
 
 bounce_nic() {
+	# A lost default route takes the interface name with it, so use the last one seen.
 	iface="$(default_iface)"
-	iface="${iface:-eth0}"
+	iface="${iface:-$(val last_iface eth0)}"
 	run ip link set "$iface" down
 	sleep 2
 	run ip link set "$iface" up
@@ -94,7 +95,7 @@ capture_diagnostics() {
 		echo "reason=$reason failed_minutes=$fail uptime=$(cut -d' ' -f1 /proc/uptime 2> /dev/null)s"
 		for cmd in 'vcgencmd get_throttled' 'ip -br addr' 'ip route' 'tailscale status' 'docker ps' \
 			'journalctl -k -b -n 150 --no-pager' 'journalctl -u tailscaled -b -n 100 --no-pager' \
-			'journalctl -u NetworkManager -b -n 60 --no-pager'; do
+			'journalctl -u NetworkManager -u networking -b -n 60 --no-pager'; do
 			echo "== $cmd"
 			$cmd 2>&1
 		done
@@ -165,6 +166,8 @@ heal_containers() {
 check_power
 
 gateway="$(default_gateway)"
+iface="$(default_iface)"
+[ -z "$iface" ] || set_val last_iface "$iface"
 if wan_ok; then
 	if tailscale_online; then reason=ok; else reason=tailscale; fi
 elif [ -n "$gateway" ] && ping_ok "$gateway"; then

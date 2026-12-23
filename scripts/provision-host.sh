@@ -10,7 +10,7 @@
 #              @reboot recovery job is exercised.
 # Optional .env keys: TS_AUTHKEY (skips the browser login), LAN_SUBNET
 # (default 192.168.4.0/22), DNS_FAILOVER_HOST (host that runs the DNS failover
-# timer; default: any host without a Pi-hole in its compose file).
+# timer; default: the first host in services.toml without a Pi-hole).
 
 set -eu
 
@@ -129,14 +129,14 @@ docker network inspect caddy_net > /dev/null 2>&1 || docker network create caddy
 
 echo "==> DNS failover timer"
 failover_host="$(env_value DNS_FAILOVER_HOST)"
-if [ -n "$failover_host" ]; then
-  [ "$failover_host" = "$HOST" ] && RUN_FAILOVER=true || RUN_FAILOVER=false
-elif grep -q '^  pihole:' "docker-compose.$HOST.yml"; then
-  RUN_FAILOVER=false
-else
-  RUN_FAILOVER=true
+if [ -z "$failover_host" ]; then
+  # As alert-watch.py picks it: the first host in services.toml without a Pi-hole.
+  failover_host="$(python3 -c 'import tomllib
+c = tomllib.load(open("services.toml", "rb"))
+piholes = {p["host"] for p in c["services"]["pihole"]["placement"]}
+print(next((h for h in c["hosts"] if h not in piholes), ""))')"
 fi
-if [ "$RUN_FAILOVER" = true ]; then
+if [ "$failover_host" = "$HOST" ]; then
   ./scripts/install-dns-failover.sh
 else
   echo "Not the DNS failover host; skipped."

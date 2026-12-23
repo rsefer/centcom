@@ -1,0 +1,25 @@
+name: centcom
+
+services:
+  status-agent:
+    extends:
+      file: services/caddy/generated/westcom.compose.yaml
+      service: status-agent
+
+  beszel-agent:
+    extends:
+      file: services/beszel/compose.yaml
+      service: beszel-agent
+    environment:
+      LISTEN: "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:45876"
+      HUB_URL: ""
+      TOKEN: ""
+
+volumes:
+  beszel_agent_data:
+  beszel_socket:
+  status_data:
+
+networks:
+  caddy_net:
+    external: true

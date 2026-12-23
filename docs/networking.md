@@ -87,10 +87,9 @@ Setup: create a Tailscale OAuth client with the `dns` scope (Read + Write) and s
 `TS_DNS_OAUTH_CLIENT_ID/SECRET`, `SMTP_HOST/PORT/USERNAME/PASSWORD`, `DNS_ALERT_FROM` and `DNS_ALERT_TO`
 in southcom's `.env`. Logs: `journalctl -u centcom-dns-failover`.
 
-`make provision` / `make new-host` install the timer automatically on any host
-whose compose file has no Pi-hole (currently only southcom). Set
-`DNS_FAILOVER_HOST=<host>` in `.env` to pin it to one host, so a second
-non-Pi-hole host never runs a competing checker. Replacing southcom therefore
+`make provision` / `make new-host` install the timer on one host only: the first
+in `services.toml` without a Pi-hole (currently southcom). Set
+`DNS_FAILOVER_HOST=<host>` in `.env` to choose another. Replacing southcom therefore
 restores the timer, provided the shared `.env` carries the `TS_DNS_OAUTH_*`,
 `SMTP_*` and `DNS_ALERT_*` keys.
 

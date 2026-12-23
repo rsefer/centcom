@@ -48,7 +48,7 @@ class AddHostTests(unittest.TestCase):
         self.assertEqual(check.returncode, 0, check.stderr)
 
     def test_a_key_already_in_env_sample_is_kept_once(self):
-        self.assertEqual(self.add("westcom").returncode, 0)
+        self.assertEqual(self.add("farcom").returncode, 0)
         self.assertEqual((self.root / ".env.sample").read_text().count("TAILSCALE_IP_WESTCOM="), 1)
 
     def test_a_dry_run_and_a_refusal_write_nothing(self):

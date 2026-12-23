@@ -49,6 +49,8 @@ does these things:
 - Relies on Raspberry Pi OS's own `40-rpi-enable-watchdog.conf` (60 s hardware
   watchdog, reboot watchdog 2 min), so a hung host resets itself. The script only
   reports it and removes the ineffective 15 s drop-in an earlier version wrote.
+  Where that file is missing (Debian on a PC), it writes
+  `90-centcom-watchdog.conf` with the same timeouts.
 - Installs log2ram from the azlux repository with `SIZE=128M` (override with
   `LOG2RAM_SIZE=`). It keeps `/var/log` in RAM and flushes it hourly and at
   shutdown; a power loss loses up to an hour of host logs.
@@ -72,7 +74,7 @@ network. After consecutive failed minutes:
 
 | Minutes | Gateway down | Tailscale down (network fine) |
 | --- | --- | --- |
-| 3 | Bounce the default interface | Restart `tailscaled` |
+| 3 | Bounce the default interface (or the last one seen) | Restart `tailscaled` |
 | 6 | Reload the USB NIC driver (`smsc95xx`/`lan78xx`) | Bounce the NIC, restart `tailscaled` |
 | 12 | Save diagnostics, then reboot | Same |
 

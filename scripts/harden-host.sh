@@ -32,6 +32,16 @@ if [ -e /etc/systemd/system.conf.d/10-watchdog.conf ]; then
   sudo systemctl daemon-reexec
 fi
 
+# Other systems (plain Debian on a PC) leave it off, so turn it on there.
+if [ -e /usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf ]; then
+  :
+elif [ -e /dev/watchdog ]; then
+  sudo mkdir -p /etc/systemd/system.conf.d
+  printf '[Manager]\nRuntimeWatchdogSec=1m\nRebootWatchdogSec=2m\n' |
+    sudo tee /etc/systemd/system.conf.d/90-centcom-watchdog.conf > /dev/null
+  sudo systemctl daemon-reexec
+fi
+
 # --- log2ram -----------------------------------------------------------------
 # Keeps host /var/log (journal, syslog) in RAM and flushes it hourly and at
 # shutdown. Docker container logs and Pi-hole data are not under /var/log.
