@@ -1,4 +1,4 @@
-// Tailnet policy for the centcom Pis (northcom, southcom, eastcom).
+// Tailnet policy for the centcom Pis (northcom, southcom, eastcom, westcom).
 // Applied with `make policy-apply`. This file is the whole tailnet policy, so
 // it also carries the pre-existing entries for other devices.
 //
@@ -18,9 +18,9 @@
 //   18086        status agent on every host
 //   18090        Beszel hub (southcom)
 //   18091        southcom OpenNutrition, read directly by the other Caddy
-//   18092        dev: SSH into the dev container (eastcom), admins only, not Pi to Pi
+//   18092        dev: SSH into the dev container (westcom), admins only, not Pi to Pi
 //   tag:dev 443  dev's own Rex node (the Rex apps), admins only. It is granted nothing as a source.
-//   45876        Beszel agent (hub -> northcom, eastcom)
+//   45876        Beszel agent (hub -> northcom, eastcom, westcom)
 {
 	"tagOwners": {
 		"tag:centcom":          ["autogroup:admin"],

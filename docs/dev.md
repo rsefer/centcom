@@ -5,7 +5,7 @@ your laptop. It is one container with SSH, tmux, git, gh, Node, Python and the C
 Code CLI, and a home directory kept in the `dev_home` volume. Start work from the
 laptop, detach, and Claude keeps running.
 
-It runs on eastcom for now. It is not tied to a host: see [Moving it](#moving-it-to-another-host).
+It runs on westcom. It is not tied to a host: see [Moving it](#moving-it-to-another-host).
 It is not a web app, so it has no Caddy route, dashboard card or registry entry in
 `services.toml`; it is reached by SSH on the host's Tailscale IP, port 18092.
 
@@ -42,15 +42,15 @@ token (below) and reach the internet. Give it only credentials you could lose.
    can only push branches). Limits and an optional Claude Code pin are in `.env.sample`.
 2. `make policy-apply` to open port 18092 to admins.
 3. Install the firewall once, on the host that runs `dev` (it asks for the sudo password):
-   `ssh -t eastcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Run it again if
+   `ssh -t westcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Run it again if
    a later deploy says the rules changed.
-4. `make deploy HOST=eastcom`. The first run builds the image, which takes several
-   minutes on a Pi.
+4. `make deploy HOST=westcom`. The first run builds the image, which takes several
+   minutes.
 5. Add this to `~/.ssh/config` on your laptop (use the host's Tailscale name or IP):
 
    ```
    Host dev
-     HostName eastcom
+     HostName westcom
      Port 18092
      User dev
      IdentityFile ~/.ssh/id_ed25519
@@ -58,7 +58,7 @@ token (below) and reach the internet. Give it only credentials you could lose.
      ServerAliveInterval 30
 
    Host devt
-     HostName eastcom
+     HostName westcom
      Port 18092
      User dev
      IdentityFile ~/.ssh/id_ed25519

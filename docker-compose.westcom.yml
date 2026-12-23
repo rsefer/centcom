@@ -15,11 +15,26 @@ services:
       HUB_URL: ""
       TOKEN: ""
 
+  # Shell for Claude Code over SSH (see docs/dev.md). Portable: to run it on another host,
+  # move this service, the dev_home volume and the dev_net network to that host's file
+  # (with its own Tailscale IP) and run dev-firewall.sh there.
+  dev:
+    extends:
+      file: services/dev/compose.yaml
+      service: dev
+    ports:
+      - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18092:2222"
+
 volumes:
   beszel_agent_data:
   beszel_socket:
   status_data:
+  dev_home:
 
 networks:
   caddy_net:
     external: true
+  dev_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: dev0

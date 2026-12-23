@@ -197,7 +197,7 @@ class ComposeConfigTests(unittest.TestCase):
     def test_eastcom_uses_only_its_own_tailscale_ip(self):
         config = self.config("eastcom")
         self.assertEqual(set(config["services"]),
-                         {"pihole", "beszel-agent", "status-agent", "dev"})
+                         {"pihole", "beszel-agent", "status-agent"})
         pihole = config["services"]["pihole"]
         self.assertEqual(pihole["environment"]["FTLCONF_dns_listeningMode"], "ALL")
         self.assertEqual(
@@ -214,6 +214,12 @@ class ComposeConfigTests(unittest.TestCase):
             {p["host_ip"] for p in config["services"]["status-agent"]["ports"]},
             {"100.127.122.57"},
         )
+
+    def test_westcom_publishes_dev_only_on_its_tailscale_ip(self):
+        config = self.config("westcom")
+        self.assertEqual(set(config["services"]), {"beszel-agent", "status-agent", "dev"})
+        self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["dev"]["ports"]},
+                         {("100.64.0.4", "18092")})
 
     def test_southcom_reuses_service_paths_and_binds_to_tailnet(self):
         config = self.config("southcom")
