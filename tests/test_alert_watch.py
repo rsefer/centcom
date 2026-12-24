@@ -331,6 +331,23 @@ class Probes(unittest.TestCase):
         self.assertEqual(rows["app:rss"]["confirm"], 3)
 
 
+class RootDisk(unittest.TestCase):
+    CONFIG = {"root_disk": {"southcom": "sd"}, "status": {"port": 18086}}
+
+    def rows(self, **probe):
+        with mock.patch.object(watch.registry, "host_ip", return_value="100.0.0.1"), \
+                mock.patch.object(watch, "probe_root_disk", **probe):
+            return watch.root_disk_rows(self.CONFIG, {}, only=["southcom"])
+
+    def test_only_the_listed_disk_is_accepted(self):
+        for disk, active in (("sda2", False), ("mmcblk0p2", True), (None, True)):
+            with self.subTest(disk=disk):
+                self.assertEqual(self.rows(return_value=disk)[0]["active"], active)
+
+    def test_a_host_that_cannot_be_asked_has_no_row(self):
+        self.assertEqual(self.rows(side_effect=OSError("refused")), [])
+
+
 class StandbyProxy(unittest.TestCase):
     CONFIG = Probes.CONFIG
     VALUES = {"VPN_DOMAIN": "example.test", "TAILSCALE_IP_NORTHCOM": "100.1.1.1",

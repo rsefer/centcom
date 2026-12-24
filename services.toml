@@ -27,6 +27,11 @@ southcom = ["Raspberry Pi 5", "4 GB RAM, 1 TB SSD"]
 eastcom = ["Raspberry Pi 3 B", "1 GB RAM, 64 GB SD"]
 westcom = ["ThinkCentre M920q", "16 GB RAM, 256 GB SSD"]
 
+# The disk a host has to run from, as the start of its device name (sd: USB SSD). The host that
+# probes it emails when it is running from another, such as an SD card with an old copy.
+[root_disk]
+southcom = "sd"
+
 # Internal drives whose SMART health the host's Beszel agent reports. That needs extra
 # privileges (SYS_RAWIO, SYS_ADMIN), so only list hosts with a drive that has SMART data.
 [smart]

@@ -111,6 +111,15 @@ def extra_disks(entries):
     return result
 
 
+def root_disk():
+    """The device the host runs from (sda2, mmcblk0p2), found through a folder mounted from it."""
+    try:
+        device = SELFHEAL_DIR.stat().st_dev
+        return Path(os.readlink(f"/sys/dev/block/{os.major(device)}:{os.minor(device)}")).name
+    except OSError:
+        return None
+
+
 def selfheal_status():
     result = {"uptime_seconds": None, "events": []}
     try:
@@ -149,6 +158,7 @@ def status():
         "drill": drill_status(),
         "images": images_status(),
         "disk": disk_status(),
+        "root_disk": root_disk(),
         "disks": extra_disks(checks.registry.disks(checks.registry.load(), host)),
         "selfheal": selfheal_status(),
         "dns": {

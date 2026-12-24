@@ -84,6 +84,9 @@ def validate(config):
                     or not str(disk["label"]).strip()
                     or not re.fullmatch(r"(/[A-Za-z0-9_-]+)+", str(disk["path"]))):
                 raise ValueError(f"disks.{host}: each disk needs name, label and an absolute path")
+    for host, prefix in config.get("root_disk", {}).items():
+        if host not in hosts or prefix not in ("sd", "mmcblk", "nvme"):
+            raise ValueError(f"root_disk.{host}: use sd, mmcblk or nvme for a known host")
     for host, devices in config.get("smart", {}).items():
         if host not in hosts or not all(re.fullmatch(r"/dev/[a-z0-9]+", str(d)) for d in devices):
             raise ValueError(f"smart.{host}: list /dev devices for a known host")

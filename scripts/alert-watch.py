@@ -31,6 +31,7 @@ Pi-hole (the host that runs dns-failover.py). It checks
   /var/lib/centcom-dns-failover) was rewritten in the last 10 minutes.
   Skipped when that directory does not exist, i.e. the timer was never installed.
 * each host's status agent (http://<tailscale ip>:<status port>/healthz), and
+* that a host listed in services.toml [root_disk] runs from that disk, not a fallback, and
 * each dashboard application's HTTPS URL; redirects and authentication
   challenges count as up, as they do on the dashboard, and
 * the standby proxy: scripts/check-proxy.sh against its Tailscale IP, and its
@@ -315,6 +316,37 @@ def probe_agent(ip, port):
         return str(error)
 
 
+def probe_root_disk(ip, port):
+    """The status agent's answer about the disk its host runs from; raises if it cannot be asked."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"http://{ip}:{port}/", timeout=20) as response:
+        return json.load(response).get("root_disk")
+
+
+def root_disk_rows(config, values, only=None):
+    """Rows for hosts in services.toml [root_disk]. No row when the host cannot be asked
+    (the host probe reports that)."""
+    rows = []
+    for name, prefix in config.get("root_disk", {}).items():
+        ip = registry.host_ip(config, values, name)
+        if not ip or (only is not None and name not in only):
+            continue
+        try:
+            disk = probe_root_disk(ip, config["status"]["port"])
+        except (OSError, ValueError):
+            continue
+        # An old copy of the host also runs old code, which reports no disk at all.
+        found = f"is running from {disk}" if disk else "does not say which disk it runs from"
+        rows.append({"key": f"root-disk:{name}", "label": f"{name} on the wrong disk",
+                     "active": not str(disk or "").startswith(prefix),
+                     "detail": (f"{name} {found}; it should be a {prefix}* device. It may be serving old "
+                                "data from a fallback disk: do not save anything to its apps, check the "
+                                "drive and power, then reboot it (docs/hosts.md)."),
+                     "recovered": f"{name} is running from the right disk again.",
+                     "confirm": PROBE_CONFIRM, "remind": PROBE_REMIND})
+    return rows
+
+
 def probe_app(url):
     try:
         checks.check_url(url)
@@ -577,12 +609,14 @@ def run(args, directory):
             probe = probe_host_name(config, env)
             if probe == host:
                 rows += probe_checks(config, env, host)
+                rows += root_disk_rows(config, env, only=[n for n in config["hosts"] if n != host])
                 rows += standby_rows(config, env, now)
                 row = failover_row(FAILOVER_STATE, now, state["first_seen"], host)
                 if row:
                     rows.append(row)
             elif watcher_host_name(config, env) == host:
                 rows += probe_checks(config, env, host, only=[probe])
+                rows += root_disk_rows(config, env, only=[probe])
         except (OSError, ValueError, KeyError) as error:
             log(f"services.toml: {error}")
 
