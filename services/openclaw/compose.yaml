@@ -1,0 +1,41 @@
+# OpenClaw (https://docs.openclaw.ai): the always-on assistant, reached through Caddy. Its
+# settings, memory, service logins and the Claude login all live in openclaw_home. Sign-in
+# needs the gateway token, and each new browser or app must also be approved
+# (docs/applications.md#openclaw). It is on the tailnet on purpose: its MCP servers are there.
+services:
+  openclaw:
+    extends:
+      file: ../common/compose.yaml
+      service: networked-service
+    build:
+      context: .
+    image: centcom-openclaw:local
+    container_name: openclaw
+    command: ["openclaw-start"]
+    environment:
+      OPENCLAW_PUBLIC_URL: https://openclaw.${VPN_DOMAIN}
+      OPENCLAW_NO_AUTO_UPDATE: "1"
+      OPENCLAW_NO_RESPAWN: "1"
+      OPENCLAW_DISABLE_BONJOUR: "1"
+      DISABLE_AUTOUPDATER: "1"
+    volumes:
+      - openclaw_home:/home/node
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${OPENCLAW_MEM_LIMIT:-3g}
+    pids_limit: 1024
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18789/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+volumes:
+  openclaw_home:
+
+networks:
+  caddy_net:
+    external: true

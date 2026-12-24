@@ -162,6 +162,17 @@ class ServicesTests(unittest.TestCase):
         self.assertIn("    rewrite /live-status /index.html\n    encode zstd gzip\n    file_server\n", routes)
         self.assertEqual(routes.count("encode "), 1)
 
+    def test_forwarded_headers_can_be_left_off_for_one_service(self):
+        config = copy.deepcopy(SAMPLE)
+        self.assertNotIn("header_up", registry.caddy_routes(config))
+        config["services"]["app"]["forwarded_headers"] = False
+        registry.validate(config)
+        self.assertIn("reverse_proxy {$APP_UPSTREAM} {\n    header_up -X-Forwarded-For\n",
+                      registry.caddy_routes(config))
+        config["services"]["app"]["forwarded_headers"] = "no"
+        with self.assertRaises(ValueError):
+            registry.validate(config)
+
     def test_proxy_path_restricts_routing_without_changing_probe_path(self):
         config = copy.deepcopy(SAMPLE)
         config["services"]["app"]["proxy_path"] = "/mcp"

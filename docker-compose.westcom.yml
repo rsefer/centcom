@@ -26,8 +26,11 @@ services:
       - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18092:2222"
       # T3 Code server, for the app and linked environments (pairing required).
       - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18093:3773"
-      # OpenClaw, when DEV_OPENCLAW_URL is set (token and browser approval required).
-      - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18094:18789"
+
+  openclaw:
+    extends:
+      file: services/caddy/generated/westcom.compose.yaml
+      service: openclaw
 
   # Time Machine share on the external drive (docs/timemachine.md).
   timemachine:
@@ -40,6 +43,7 @@ volumes:
   beszel_socket:
   status_data:
   dev_home:
+  openclaw_home:
 
 networks:
   caddy_net:

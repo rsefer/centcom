@@ -20,7 +20,7 @@
 //   18091        southcom OpenNutrition, read directly by the other Caddy
 //   18092        dev: SSH into the dev container (westcom), admins only, not Pi to Pi
 //   18093        dev: T3 Code server (westcom), admins only, not Pi to Pi
-//   18094        dev: OpenClaw (westcom), admins only, not Pi to Pi
+//   18094        westcom OpenClaw, read directly by the Caddys
 //   tag:dev 443  dev's own Rex node (the Rex apps), admins only. It is granted nothing as a source.
 //   445          Time Machine file sharing (westcom), admins only
 //   45876        Beszel agent (hub -> northcom, eastcom, westcom)
@@ -74,8 +74,7 @@
 			"ip":  ["tcp:80", "tcp:443", "udp:443"],
 		},
 		// Admin only: SSH, plus the app, status and Beszel ports that bypass Caddy, the
-		// dev container's SSH (18092), T3 Code (18093) and OpenClaw (18094), and Time Machine
-		// file sharing (445).
+		// dev container's SSH (18092) and T3 Code (18093), and Time Machine file sharing (445).
 		{
 			"src": ["autogroup:admin"],
 			"dst": ["tag:centcom"],
@@ -93,7 +92,7 @@
 		{
 			"src": ["tag:centcom"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:18081-18091", "tcp:45876"],
+			"ip":  ["tcp:18081-18091", "tcp:18094", "tcp:45876"],
 		},
 		// Caddy -> tailnet HTTPS machines it proxies.
 		{
