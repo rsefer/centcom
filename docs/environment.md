@@ -40,9 +40,14 @@ never in a file or the repo, and `envlib.py` reads it with `security`.
   and always ask the app, because a service account cannot write to existing Environments.
 - A service account's Environments cannot change after creation. To add one, create a new
   service account and replace the token (1Password > Developer > Directory > Infrastructure Secrets).
-- Set up or replace the token (it is shown once, so keep it in 1Password too):
-  `security add-generic-password -U -s centcom-op-service-account -a "$USER" -w`
-  (it prompts for the token). Remove it with `security delete-generic-password -s centcom-op-service-account`.
+- Set up or replace the token (it is shown once, so keep it in 1Password too). Run this and paste
+  the token at the prompt. Do not use `security`'s own `-w` prompt: it cuts the token off at 128 characters.
+
+  ```sh
+  printf 'Token: '; read -rs token; echo; printf 'add-generic-password -U -s centcom-op-service-account -a %s -w %s\n' "$USER" "$token" | security -i; unset token
+  ```
+
+  Remove it with `security delete-generic-password -s centcom-op-service-account`.
 - If the token is revoked or rate-limited (1,000 reads an hour) reads fail with the 1Password
   error; delete the Keychain item to fall back to the app.
 - `OP_SERVICE_ACCOUNT_TOKEN` in the environment takes precedence, and `CENTCOM_OP_TOKEN_SERVICE=`
