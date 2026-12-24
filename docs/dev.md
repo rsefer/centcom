@@ -156,11 +156,13 @@ The container runs a [T3 Code](https://github.com/pingdotgg/t3code/blob/main/doc
 An optional [OpenClaw](https://docs.openclaw.ai) assistant, running in the same container as an alternative to Claude Code. It is off by default: it takes about 1 GB of the container's memory just idling, so raise `DEV_MEM_LIMIT` if builds start running out.
 
 1. `make policy-apply` to open port 18094 to admins.
-2. `make env-set KEY=DEV_OPENCLAW_URL HOST=westcom`, giving the address you will open: `http://westcom.<tailnet>.ts.net:18094`. It refuses any other address.
-3. `make deploy HOST=westcom`.
-4. `ssh -t dev openclaw gateway auth-token --show` prints the token. Open the address and enter it.
-5. The page asks for approval, once per browser: run the `openclaw devices approve ...` command it shows in `dev`.
-6. Connect a model in **Settings > Models**, or, to use the Claude login from [Setting it up](#setting-it-up), run `openclaw models auth login --provider anthropic --method cli --set-default` in `dev`.
+2. To use the Claude login from [Setting it up](#setting-it-up), run this in `dev` while OpenClaw is still off (it refuses once the gateway is running): `openclaw models auth login --provider anthropic --method cli --set-default`.
+3. `make env-set KEY=DEV_OPENCLAW_URL HOST=all`, giving the address you will open: `http://westcom.<tailnet>.ts.net:18094`. It refuses any other address. Only the host running `dev` uses the setting.
+4. `make deploy HOST=westcom`.
+5. `ssh -t dev openclaw gateway auth-token --show` prints the token. Open the address and enter it.
+6. The page asks for approval, once per browser: run the `openclaw devices approve ...` command it shows in `dev`.
+
+Other model providers can be connected at any time in **Settings > Models**.
 
 - **Same isolation as the rest of `dev`.** It reaches the internet, not the tailnet or LAN, and its agents can read everything in `dev_home`, including your Claude login.
 - **Plain HTTP**, carried over Tailscale's encryption, like T3 Code.
