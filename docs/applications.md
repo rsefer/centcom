@@ -114,4 +114,6 @@ set it back to `false` and deploy again. Keep signups closed.
 3. Get the token: `docker exec -it openclaw openclaw gateway auth-token --show`.
 4. Open the address and enter it. Approve each new browser or app with the `openclaw devices approve ...` command it shows, run through `docker exec openclaw`.
 
+Its settings, memory, sessions and logins are in the `openclaw_home` volume. To restore it: `docker compose stop openclaw`, `./scripts/restore.sh openclaw_home.tar.gz`, then `docker compose up -d`. The container is limited to 3 GB (`OPENCLAW_MEM_LIMIT`).
+
 The image (`services/openclaw/Dockerfile`) pins OpenClaw and Claude Code. Update them there, not from the app. It is backed up, logins included: set `BACKUP_AGE_RECIPIENT` for westcom so the off-site copy is [encrypted](backups.md#encrypting-off-site-copies).

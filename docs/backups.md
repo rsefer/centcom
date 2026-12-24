@@ -4,10 +4,11 @@
 - If some parts fail, the parts that succeeded are still synced to S3, and the timestamp's directory gets an `INCOMPLETE` file listing the failed parts. The run still fails: it emails, does not prune older backups and records no success, so `alert-watch.py` still flags it when it persists.
 - A failed backup emails `DNS_ALERT_TO`. A successful run writes `~/centcom-backups/.last-success`, which `alert-watch.py` uses to flag backups more than 48 hours old. See [Alerts](resilience.md#alerts).
 - Applications whose data is plain volumes (openGym, openNutrition, Karakeep, Doop, Executor, Vaultwarden, OpenClaw) are listed under `backup` in `services.toml`, which `backup.sh`, `restore.sh` and the restore drill all read; see [Adding an application](registry.md#the-backup-table). Pi-hole, Beszel, FreshRSS, GoLink and Caddy have their own code in `backup.sh`.
-- Included: the `opengym_data`, `karakeep_data`, `vaultwarden_data`, `doop_pg`, `doop_data`, `nutrition_pg`, `nutrition_data`, `executor_data`, `pihole_data`, `pihole_dnsmasq`, `beszel_data`, `beszel_agent_data`, and `caddy_data` volumes; FreshRSS `data/` and `extensions/`; and GoLink `/opt/golink/data`. `.env` is not backed up: 1Password is its source of truth ([Environment and secrets](environment.md)).
+- Included: the `opengym_data`, `karakeep_data`, `vaultwarden_data`, `doop_pg`, `doop_data`, `nutrition_pg`, `nutrition_data`, `executor_data`, `openclaw_home`, `pihole_data`, `pihole_dnsmasq`, `beszel_data`, `beszel_agent_data`, and `caddy_data` volumes; FreshRSS `data/` and `extensions/`; and GoLink `/opt/golink/data`. `.env` is not backed up: 1Password is its source of truth ([Environment and secrets](environment.md)).
 - **openGym uploaded media (progress photos in `uploads/`) is excluded** to keep backups small. Everything else — accounts, passkeys, workouts, server secrets — is included. `opengym-api` is stopped briefly during its archive for a consistent snapshot and restarted automatically.
 - **openNutrition** keeps everything (accounts, diary, weights, settings) in Postgres (`nutrition_pg`), and in `nutrition_data` only the meal photos users chose to keep. `nutrition` and `nutrition-db` are stopped briefly during their archives. Postgres archives restore only onto the same major version (17); see [OpenNutrition](applications.md#opennutrition).
 - **Karakeep** keeps its bookmarks, lists, tags, highlights, users, API keys and `assets/` (saved page text, screenshots, banners, uploads). The background-job queue (`queue.db`) is left out, and the Meilisearch index (`karakeep_meili`) is not backed up at all because it is derived data. `karakeep` is stopped briefly during its archive so the database is consistent. To restore: `docker compose stop karakeep`, `./scripts/restore.sh karakeep_data.tar.gz`, `docker compose up -d`, then rebuild search from Admin > Background Jobs > Reindex.
+- **OpenClaw** keeps its whole home directory (settings, memory, sessions, service logins and the Claude login) except caches, temporary files and logs. `openclaw` is stopped briefly during its archive. To restore, see [OpenClaw](applications.md#openclaw).
 - **Pi-hole query history and the compiled blocklist are excluded** (together they are ~290MB of regenerable data). Config is fully covered: `pihole.toml`, `dnsmasq.conf`, `hosts/`, Pi-hole's own rolling `config_backups/`, and `gravity-config.db`, a copy of the gravity database (adlists, rules, groups and clients) with the blocklist emptied. The hourly `gravity_backups/` are not included. After restoring `pihole_data`, start Pi-hole, then recover that config and rebuild the blocklist with `docker compose exec pihole sh -c 'cp /etc/pihole/gravity-config.db /etc/pihole/gravity.db && chown pihole:pihole /etc/pihole/gravity.db && pihole -g'` (`make restore-host` does this itself).
 - **FreshRSS feed items are excluded** (`users/*/db.sqlite`, `cache/`, `favicons/`). Before archiving, the script exports each user's subscriptions as OPML (`data/opml-<user>.xml`), which carries feeds, categories, and per-feed settings; `config.php` files (including login credentials) are included as-is. After restoring `freshrss_data` and starting FreshRSS, run `sh scripts/restore-freshrss-subscriptions.sh` to initialize the empty SQLite databases and import the OPML. It refuses to modify non-empty databases. Read/starred state is not preserved. Run `make freshrss-categories` afterwards to reapply the duplicate-title category rules (a reload also does this).
 - **Beszel historical metrics are excluded**: the `system_stats` and `container_stats` tables are deleted from a pruned copy of the PocketBase database before archiving. Monitor definitions, users, alert config, and the hub's agent SSH key (`id_ed25519`) are kept, so a restored hub reconnects to agents immediately and history simply regrows. The hub is stopped briefly during its archive.
@@ -48,8 +49,8 @@ encryption was set up stay readable until they expire (100 days by default).
 
 ## Rebuilding a host from a backup
 
-After `make new-host` replaces a dead Pi (southcom above all: Vaultwarden, Karakeep, Doop,
-openGym and openNutrition live there) the host runs but its volumes are empty. On the new
+After `make new-host` replaces a dead Pi (southcom, where Vaultwarden, Karakeep, Doop,
+openGym and openNutrition live, or westcom with OpenClaw) the host runs but its volumes are empty. On the new
 host, in `~/centcom`, run:
 
 ```sh
@@ -86,7 +87,7 @@ Jobs > Reindex.
 
 Not covered: `.env` (it is not in backups, and an `env` file in an older one is ignored: `make new-host` writes it from
 1Password, which is the source of truth), the encrypted Vaultwarden backup (decrypt it
-and use `restore.sh`, see below), and the other hosts, whose state comes from the repo.
+and use `restore.sh`, see below), `dev_home` and the Time Machine drive.
 `restore.sh` still restores one archive at a time.
 
 ## Vaultwarden encrypted backup

@@ -19,7 +19,7 @@ Each host file extends the shared service definitions under `services/`.
 For example, on northcom run `ln -s docker-compose.northcom.yml compose.yaml`
 from the repository root; use each host's matching target on the other hosts.
 Leave `COMPOSE_FILE` unset. Set `TAILSCALE_IP_NORTHCOM`,
-`TAILSCALE_IP_SOUTHCOM`, and `TAILSCALE_IP_EASTCOM` to the respective hosts'
+`TAILSCALE_IP_SOUTHCOM`, `TAILSCALE_IP_EASTCOM`, and `TAILSCALE_IP_WESTCOM` to the respective hosts'
 Tailscale IPv4 addresses (`make sync-tailscale-ips` keeps them current).
 Northcom's Caddy uses southcom's app ports; southcom's standby Caddy uses the
 local app containers and eastcom's Pi-hole. Both serve the same hostnames
@@ -33,8 +33,8 @@ logs rotate at 10 MiB and keep three files; Caddy access logs also rotate.
 
 Backups append the host's short hostname to
 the shared `BACKUP_S3_PREFIX` (default `centcom`), producing paths such as
-`centcom/northcom`, `centcom/southcom`, and `centcom/eastcom`. Each host backs up only services in
-its Compose selection. The existing S3 policy must allow both prefixes. Install cron only after the
+`centcom/northcom`, `centcom/southcom`, `centcom/eastcom`, and `centcom/westcom`. Each host backs up only services in
+its Compose selection. The existing S3 policy must allow each prefix. Install cron only after the
 host's `.env` is configured, using `make setup-cron`. Future hosts can use
 additional Compose selections and hostnames.
 
@@ -44,7 +44,7 @@ additional Compose selections and hostnames.
 your workstation. It is also how you replace a dead Pi (for example after SD card
 or disk failure); a replacement needs no data restore for hosts whose state is
 rebuilt from the repo (eastcom's Pi-hole is refilled by northcom's `pihole-sync`). A host that
-holds data, southcom above all, then needs `make restore-host` on it
+holds data (southcom and westcom) then needs `make restore-host` on it
 ([Rebuilding a host from a backup](backups.md#rebuilding-a-host-from-a-backup)).
 
 Before running it:

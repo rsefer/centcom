@@ -124,7 +124,7 @@ in `~/.local/state/centcom-alerts`; delete it to reset. `python3
 scripts/alert-watch.py --dry-run` shows what would be sent.
 
 Only one host probes the others, because a dead host cannot report itself and
-three hosts would send three copies. It is `DNS_FAILOVER_HOST` from `.env`, or
+every host would send its own copy. It is `DNS_FAILOVER_HOST` from `.env`, or
 else the first host in `services.toml` without a Pi-hole (southcom). It checks each
 host's status agent (`/healthz`) and each dashboard application's HTTPS URL, with
 the same rule as the dashboard: redirects and authentication challenges count as
@@ -245,8 +245,9 @@ change DNS. To test an actual outage, arrange a maintenance window separately.
 | Unavailable | Expected effect | Recovery starting point |
 | --- | --- | --- |
 | northcom | Primary Caddy and Pi-hole are unavailable. Eastcom can answer DNS if clients are configured to use it; switch DNS manually to use southcom's proxy. Vaultwarden remains available on southcom. | Follow Manual proxy failover; connect to northcom by IP and inspect Docker, Tailscale, Caddy and `boot-recover.log`. |
-| southcom | Vaultwarden, Beszel hub, FreshRSS, Excalidraw, GoLink, openGym and openNutrition are unavailable; northcom's Caddy and Pi-hole can remain available. | Connect to southcom by IP and inspect its Compose services and `boot-recover.log`. |
+| southcom | Vaultwarden, Beszel hub, FreshRSS, Excalidraw, GoLink, openGym, openNutrition, Karakeep, Doop and Executor are unavailable; northcom's Caddy and Pi-hole can remain available. | Connect to southcom by IP and inspect its Compose services and `boot-recover.log`. |
 | eastcom | Secondary Pi-hole and its Beszel agent are unavailable; clients using northcom can still resolve DNS. | Connect to eastcom by IP, inspect Pi-hole and verify synchronization after recovery. |
+| westcom | OpenClaw, `dev`, the Time Machine share and its Beszel agent are unavailable; DNS and the other applications are unaffected. | Connect to westcom by IP and inspect its Compose services and `boot-recover.log`. |
 | Tailscale | Tailnet IPs and the Caddy service URLs are unreachable from affected devices; local network access may still work. | Check `tailscale status` locally and on the host. Use a known LAN address, router DHCP lease, or a directly attached console; a Tailscale IP alone cannot bypass a Tailscale outage. |
 | DNS | Service names and SSH aliases may fail even when hosts are running. | Query each Pi-hole by IP, use SSH and HTTPS by IP as below, or temporarily use a working resolver on the affected client. Restore the intended DNS configuration afterward. |
 

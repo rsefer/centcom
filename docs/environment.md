@@ -20,7 +20,7 @@ In the personal 1Password account (`my.1password.com`; set `OP_ACCOUNT` to use a
 | Environment | Holds | Reaches |
 | --- | --- | --- |
 | `CENTCOM` | Settings every host shares, including `TAILSCALE_IP_*` | Every host's `.env`, and this computer's commands |
-| `CENTCOM southcom`, `CENTCOM northcom`, `CENTCOM eastcom` | That host's own keys; wins over `CENTCOM` | That host's `.env` |
+| `CENTCOM <host>`, such as `CENTCOM southcom` | That host's own keys; wins over `CENTCOM` | That host's `.env` |
 | `CENTCOM local` | Workstation-only keys (Tailscale API credentials, the `new-host` auth key); wins over `CENTCOM` | Commands run here, never a host |
 
 Put a key only where it is used: a host's Environment holds what that host's services need,
@@ -31,8 +31,8 @@ Edit them in the 1Password app (Developer > View Environments) or with `make env
 
 Reads (`make deploy`, `make env-sync`, and the workstation commands above) sign in with a
 read-only 1Password service account, `centcom-deploy`, so they never wait for a Touch ID
-approval. It can read `CENTCOM`, the three host Environments and `CENTCOM local`, and cannot
-write. Its token lives in this Mac's login Keychain (item `centcom-op-service-account`),
+approval. It can read only the Environments it was given when it was created (`CENTCOM`,
+`CENTCOM local` and the host ones that existed then), and cannot write. Its token lives in this Mac's login Keychain (item `centcom-op-service-account`),
 never in a file or the repo, and `envlib.py` reads it with `security`.
 
 - No token (a new Mac, or the item deleted): reads fall back to the 1Password app.

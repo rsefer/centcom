@@ -108,8 +108,8 @@ What is left is the part only you can know, each marked `TODO`:
    commented out.
 3. **Secrets and settings.** Add environment to the compose file; list each secret in
    `.env.sample`, with `${VAR:?message}` in the compose file for any the service cannot
-   start without. `.env` is backed up, but keep a copy of anything you cannot regenerate
-   off the host too.
+   start without. `.env` is not backed up: 1Password holds it
+   ([Environment and secrets](environment.md)).
 4. **The backup table**, described below: what the restore drill must find, and what to
    exclude.
 5. **The icon** in `services/caddy/www/public/images/` (a test fails if it is missing)
