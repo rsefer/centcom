@@ -104,3 +104,14 @@ set it back to `false` and deploy again. Keep signups closed.
 - Linking openGym: `OPENGYM_URL` points at `https://gym.${VPN_DOMAIN}`. In openNutrition, Settings > Your data > Connected apps > **Link openGym** shows a code to enter in openGym (Settings > Integrations > Sister apps), which then reads daily totals and body weight. Settings > Your data > openGym does the reverse and reads weigh-ins from openGym with a pairing code from its **Pair the mobile app**. Both are read-only and need the other server to be reachable from the browser or server making the call; both are on the tailnet.
 - The container is limited to 1 GB and Postgres to 512 MB; upstream publishes no minimum, so watch them in Beszel on first use.
 - Backups stop `nutrition` and `nutrition-db` briefly each night, then archive the `nutrition_pg` (everything: accounts, diary, weights) and `nutrition_data` (only meal photos users chose to keep) volumes. Restore with `docker compose stop nutrition nutrition-db`, `./scripts/restore.sh nutrition_pg.tar.gz`, `./scripts/restore.sh nutrition_data.tar.gz`, then `docker compose up -d`. Each user can also export their own data as JSON (Settings).
+
+## OpenClaw
+
+[OpenClaw](https://docs.openclaw.ai) runs on westcom at `https://openclaw.<VPN domain>`, so it is there when no laptop is. It can reach the tailnet and holds your service logins, so treat its token like a password.
+
+1. `make policy-apply`, then `make deploy`.
+2. Sign Claude in once on westcom: `docker exec -it openclaw claude auth login`.
+3. Get the token: `docker exec -it openclaw openclaw gateway auth-token --show`.
+4. Open the address and enter it. Approve each new browser or app with the `openclaw devices approve ...` command it shows, run through `docker exec openclaw`.
+
+The image (`services/openclaw/Dockerfile`) pins OpenClaw and Claude Code. Update them there, not from the app. It is backed up, logins included: set `BACKUP_AGE_RECIPIENT` for westcom so the off-site copy is [encrypted](backups.md#encrypting-off-site-copies).

@@ -80,6 +80,8 @@ container = "status-agent:8080"
 #   checks                   "deploy" (make check-services after deploys) and
 #                            "failover" (make check-proxy).
 #   optional                 Skipped by check-proxy unless CHECK_OPTIONAL=1.
+#   forwarded_headers        Set false to send the app no X-Forwarded-* or Via headers, for one
+#                            that rejects them unless it can tell the proxy from the client.
 #   monitor                  Set false to keep sync-beszel-monitors.py from creating a
 #                            Beszel network monitor for this service (default true).
 #   backup                   Data scripts/backup.sh archives, scripts/restore.sh accepts and
@@ -252,3 +254,23 @@ dashboard = "system"
 container = "beszel:8090"
 placement = [{ host = "southcom", port = 18090 }]
 checks = ["deploy", "failover"]
+
+[services.openclaw]
+title = "OpenClaw"
+icon = "images/openclaw.svg"
+dashboard = "tools"
+container = "openclaw:18789"
+placement = [{ host = "westcom", port = 18094 }]
+# Every client reaches Caddy, and Caddy reaches westcom, as a Docker gateway address. OpenClaw
+# refuses a proxy it cannot tell from its client, so it gets no headers naming one.
+forwarded_headers = false
+checks = ["deploy", "failover"]
+
+# openclaw_home holds the settings, memory, sessions, service logins and the Claude login.
+# Stopped while archived so its SQLite databases are one consistent copy.
+[services.openclaw.backup]
+services = ["openclaw"]
+[[services.openclaw.backup.volumes]]
+name = "openclaw_home"
+exclude = ["./.cache", "./.npm", "./.openclaw/tmp", "./.openclaw/logs"]
+expect_files = [".openclaw/openclaw.json"]

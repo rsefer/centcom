@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Look up the latest Claude Code, Rex, T3 Code and OpenClaw releases for the dev image.
+"""Look up the latest Claude Code, Rex and T3 Code releases for the dev image build.
 
 The dev image follows these tools' latest releases (services/dev/Dockerfile). Docker caches
 build layers, so a bare `latest` would never refresh. reload.sh runs this and evaluates its
@@ -15,7 +15,7 @@ to it, so a deploy while the registry is unreachable still builds what was built
 
   --cached   print the last lookup without using the network (rollbacks must not upgrade)
 
-A DEV_CLAUDE_CODE_VERSION, DEV_T3_VERSION or DEV_OPENCLAW_VERSION in .env pins that tool: it is left alone here.
+A DEV_CLAUDE_CODE_VERSION or DEV_T3_VERSION in .env pins that tool: it is left alone here.
 """
 import json
 from pathlib import Path
@@ -27,13 +27,10 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".dev-latest.env"
 NPM_URL = "https://registry.npmjs.org/@anthropic-ai/claude-code/latest"
 T3_URL = "https://registry.npmjs.org/t3/latest"
-OPENCLAW_URL = "https://registry.npmjs.org/openclaw/latest"
 REX_URL = "https://blob.superlogical.com/api/releases/rex/stable"
 
 T3_VERSION = re.compile(r"\d+\.\d+\.\d+")
 CLAUDE_VERSION = re.compile(r"\d+\.\d+\.\d+")
-# Calendar versions; a re-release of one adds -1, -2 and so on.
-OPENCLAW_VERSION = re.compile(r"\d+\.\d+\.\d+(-\d+)?")
 REX_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
@@ -64,13 +61,6 @@ def parse_t3(text):
     return version
 
 
-def parse_openclaw(text):
-    version = json.loads(text)["version"]
-    if not isinstance(version, str) or not OPENCLAW_VERSION.fullmatch(version):
-        raise ValueError(f"unexpected OpenClaw version {version!r}")
-    return version
-
-
 def pinned(env_text, key):
     """The value of KEY in a .env file's text, or "" when it is unset or blank."""
     value = ""
@@ -91,7 +81,7 @@ def read_cache(path=CACHE):
 
 def valid(name, value):
     pattern = {"DEV_CLAUDE_CODE_VERSION": CLAUDE_VERSION, "DEV_REX_RELEASE": REX_COMMIT,
-               "DEV_T3_VERSION": T3_VERSION, "DEV_OPENCLAW_VERSION": OPENCLAW_VERSION}.get(name)
+               "DEV_T3_VERSION": T3_VERSION}.get(name)
     return bool(pattern and pattern.fullmatch(value))
 
 
@@ -103,8 +93,7 @@ def resolve(get=fetch, cache_path=CACHE, env_path=ROOT / ".env", cached_only=Fal
         return cached, warnings
     for name, url, parse in (("DEV_CLAUDE_CODE_VERSION", NPM_URL, parse_claude),
                              ("DEV_REX_RELEASE", REX_URL, parse_rex),
-                             ("DEV_T3_VERSION", T3_URL, parse_t3),
-                             ("DEV_OPENCLAW_VERSION", OPENCLAW_URL, parse_openclaw)):
+                             ("DEV_T3_VERSION", T3_URL, parse_t3)):
         try:
             found[name] = parse(get(url))
         except Exception as error:  # the network, the registry and the JSON can all fail
@@ -116,7 +105,7 @@ def resolve(get=fetch, cache_path=CACHE, env_path=ROOT / ".env", cached_only=Fal
     if merged != cached:
         cache_path.write_text("".join(f"{k}={v}\n" for k, v in sorted(merged.items())))
     env_text = env_path.read_text() if env_path.exists() else ""
-    for name in ("DEV_CLAUDE_CODE_VERSION", "DEV_T3_VERSION", "DEV_OPENCLAW_VERSION"):
+    for name in ("DEV_CLAUDE_CODE_VERSION", "DEV_T3_VERSION"):
         if pinned(env_text, name):
             found.pop(name, None)  # the pin in .env wins
     return found, warnings

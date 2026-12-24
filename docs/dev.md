@@ -7,8 +7,7 @@ laptop, detach, and Claude keeps running.
 
 It runs on westcom. It is not tied to a host: see [Moving it](#moving-it-to-another-host).
 It is not a web app, so it has no Caddy route, dashboard card or registry entry in
-`services.toml`; it is reached on the host's Tailscale IP, by SSH (port 18092), by [T3 Code](#t3-code) (18093)
-and, if turned on, by [OpenClaw](#openclaw) (18094).
+`services.toml`; it is reached on the host's Tailscale IP, by SSH (port 18092) and by [T3 Code](#t3-code) (18093).
 
 ## Isolation
 
@@ -23,9 +22,8 @@ cut off from everything else here:
 - It runs as an unprivileged user, with **no capabilities, no sudo, no Docker socket and no bind
   mounts**. It cannot see this repository or `.env`. sshd runs as that user too, so it can
   log in as nobody else.
-- Only admins on the tailnet can reach ports 18092 (SSH, key only), 18093 ([T3 Code](#t3-code),
-  pairing required) and 18094 ([OpenClaw](#openclaw), token and approval required), and not the other
-  hosts ([policy](networking.md)).
+- Only admins on the tailnet can reach ports 18092 (SSH, key only) and 18093 ([T3 Code](#t3-code),
+  pairing required), and not the other hosts ([policy](networking.md)).
 
 The firewall is a systemd unit that reapplies the rules at boot and when Docker restarts.
 You install it once by hand (it needs sudo, which a deploy does not have). `make reload`
@@ -42,7 +40,7 @@ token (below) and reach the internet. Give it only credentials you could lose.
    double quotes, and `|` between several keys. Optionally `DEV_GH_TOKEN`, a fine-grained GitHub token
    limited to the repositories it needs (contents read/write; leave `main` protected so it
    can only push branches). Limits and an optional Claude Code pin are in `.env.sample`.
-2. `make policy-apply` to open ports 18092 to 18094 to admins.
+2. `make policy-apply` to open ports 18092 and 18093 to admins.
 3. Install the firewall once, on the host that runs `dev` (it asks for the sudo password):
    `ssh -t westcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Run it again if
    a later deploy says the rules changed.
@@ -82,7 +80,7 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
 
 ## Operating it
 
-- **Claude Code, Rex, T3 Code and OpenClaw follow their latest releases.** Each `make deploy` looks up the
+- **Claude Code, Rex and T3 Code follow their latest releases.** Each `make deploy` looks up the
   current versions (`scripts/dev-latest.py`) and passes them to the image build, which
   rebuilds only the layer for whichever changed; a deploy with nothing new leaves the
   running container alone. The last lookup is kept in `.dev-latest.env` on the host, so a
@@ -151,25 +149,6 @@ The container runs a [T3 Code](https://github.com/pingdotgg/t3code/blob/main/doc
 - **Restarts.** Recreating `dev` (a new release or a changed limit) stops running threads.
 - **Logs.** `~/.t3/userdata/logs` in the container. Its stdout is discarded because it prints a pairing link.
 
-## OpenClaw
-
-An optional [OpenClaw](https://docs.openclaw.ai) assistant, running in the same container as an alternative to Claude Code. It is off by default: it takes about 1 GB of the container's memory just idling, so raise `DEV_MEM_LIMIT` if builds start running out.
-
-1. `make policy-apply` to open port 18094 to admins.
-2. To use the Claude login from [Setting it up](#setting-it-up), run this in `dev` while OpenClaw is still off (it refuses once the gateway is running): `openclaw models auth login --provider anthropic --method cli --set-default`.
-3. `make env-set KEY=DEV_OPENCLAW_URL HOST=all`, giving the address you will open: `http://westcom.<tailnet>.ts.net:18094`. It refuses any other address. Only the host running `dev` uses the setting.
-4. `make deploy HOST=westcom`.
-5. `ssh -t dev openclaw gateway auth-token --show` prints the token. Open the address and enter it.
-6. The page asks for approval, once per browser: run the `openclaw devices approve ...` command it shows in `dev`.
-
-Other model providers can be connected at any time in **Settings > Models**.
-
-- **Same isolation as the rest of `dev`.** It reaches the internet, not the tailnet or LAN, and its agents can read everything in `dev_home`, including your Claude login.
-- **Plain HTTP**, carried over Tailscale's encryption, like T3 Code.
-- **State** (config, token, memory) is in `~/.openclaw` in the volume, which is not backed up.
-- **Versions.** Set `DEV_OPENCLAW_VERSION` to pin it. Update it by deploying, not from the app.
-- **Off again.** Remove `DEV_OPENCLAW_URL` and deploy. Its state is kept.
-
 ## pm standby agent
 
 The container can be [pm](https://github.com/SeferDesign/pm)'s standby agent: it takes
@@ -199,7 +178,7 @@ default. `pm agent install` needs systemd, so the entrypoint runs the agent inst
 
 1. On the new host, move the `dev` service, `dev_home` volume and `dev_net` network from
    `docker-compose.<old>.yml` to `docker-compose.<new>.yml`, using that host's
-   `TAILSCALE_IP_<NEW>` in the port lines, and set `DEV_SSH_PUBLIC_KEYS` in its `.env`.
+   `TAILSCALE_IP_<NEW>` in the port line, and set `DEV_SSH_PUBLIC_KEYS` in its `.env`.
 2. To keep the login, clones and host key, stop `dev` on the old host and copy the volume:
    `docker run --rm -v centcom_dev_home:/v alpine tar -C /v -c . | ssh <new> 'docker run --rm -i -v centcom_dev_home:/v alpine tar -C /v -x'`.
    Skipping this starts clean: sign in again and re-clone.

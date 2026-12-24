@@ -66,7 +66,7 @@ if printf '%s\n' "$services" | grep -Fxq dev; then
 	if dev_latest="$(python3 scripts/dev-latest.py $dev_latest_args)"; then
 		eval "$dev_latest"
 	else
-		echo "Warning: could not look up the latest Claude Code, Rex, T3 Code and OpenClaw releases for dev"
+		echo "Warning: could not look up the latest Claude Code, Rex and T3 Code releases for dev"
 	fi
 fi
 # A rollback sets RELOAD_SKIP_PULL so it restores configuration without
