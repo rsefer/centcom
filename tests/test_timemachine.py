@@ -57,6 +57,35 @@ class ExtraDiskTests(unittest.TestCase):
         self.assertFalse(watch.mount_rows([DISK], "westcom", mounted=lambda path: True)[0]["active"])
 
 
+class BeszelAndMoveTests(unittest.TestCase):
+    def test_the_agent_gets_the_drive_and_smart_access_only_where_listed(self):
+        config = registry.load(ROOT / "services.toml")
+        config["disks"], config["smart"] = {"eastcom": [DISK]}, {"westcom": ["/dev/nvme0"]}
+        east = registry.compose_bindings(config, "eastcom")
+        west = registry.compose_bindings(config, "westcom")
+        self.assertIn('"/mnt/backups:/extra-filesystems/backups__Backup drive:ro,rslave"', east)
+        self.assertNotIn("SYS_ADMIN", east)
+        self.assertIn("henrygd/beszel-agent:alpine", west)
+        self.assertIn('"/dev/nvme0:/dev/nvme0"', west)
+        self.assertNotIn("extra-filesystems", west)
+
+    def test_moving_the_share_updates_both_compose_files_and_the_registry(self):
+        move = load("move_timemachine", "move-timemachine.py")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "services.toml").write_text(
+                'hosts = ["a", "b"]\n\n[[disks.a]]\nname = "timemachine"\n')
+            (root / "docker-compose.a.yml").write_text("services:\n" + move.BLOCK + "volumes:\n")
+            (root / "docker-compose.b.yml").write_text("services:\n  x:\n    y: 1\n\nvolumes:\n")
+            changes = {p.name: text for p, text in move.plan("b", root).items()}
+            self.assertNotIn("timemachine:", changes["docker-compose.a.yml"])
+            self.assertIn("    y: 1\n\n  # Time Machine", changes["docker-compose.b.yml"])
+            self.assertIn("service: timemachine\n\nvolumes:", changes["docker-compose.b.yml"])
+            self.assertIn("[[disks.b]]", changes["services.toml"])
+            with self.assertRaises(ValueError):
+                move.plan("a", root)
+
+
 class ShareTests(unittest.TestCase):
     def run_entrypoint(self, marker, **env):
         temp = tempfile.TemporaryDirectory()

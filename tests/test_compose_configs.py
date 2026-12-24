@@ -219,7 +219,7 @@ class ComposeConfigTests(unittest.TestCase):
 
     def test_westcom_publishes_dev_only_on_its_tailscale_ip(self):
         config = self.config("westcom")
-        self.assertEqual(set(config["services"]), {"beszel-agent", "status-agent", "dev", "timemachine"})
+        self.assertLessEqual({"beszel-agent", "status-agent", "dev"}, set(config["services"]))
         self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["dev"]["ports"]},
                          {("100.64.0.4", "18092")})
 

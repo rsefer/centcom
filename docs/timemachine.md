@@ -31,3 +31,19 @@ If you change the shares after setup, also edit
 The share refuses to run without the drive (it never writes to the system disk), the live
 status page shows **Not mounted** and `alert-watch.py` emails. Reconnect it, then
 `sudo mount /mnt/timemachine` on westcom.
+
+## Monitoring
+
+The drive is listed under `[[disks.<host>]]` in `services.toml`. From that the live status
+page shows its use, `alert-watch.py` emails when it is full or missing, Beszel charts its
+space and the README diagram lists it. Its USB bridge passes no SMART data, so nothing
+reports the drive's health.
+
+## Moving it to another host
+
+The backups stay on the drive. Wait for any running backup to finish.
+
+1. On the old host, from `~/centcom`: `./scripts/setup-timemachine.sh --detach`
+2. Move the drive, then on the new host: `./scripts/setup-timemachine.sh --attach`
+3. Here: `make move-timemachine HOST=<new>`, then `make test`, commit, push and `make deploy`.
+4. On each Mac, add the disk again as `smb://<new>/<share>` and choose to use the existing backup.

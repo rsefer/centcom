@@ -25,13 +25,20 @@ hosts = ["northcom", "southcom", "eastcom", "westcom"]
 northcom = ["Raspberry Pi 5", "8 GB RAM, 128 GB SD"]
 southcom = ["Raspberry Pi 5", "4 GB RAM, 1 TB SSD"]
 eastcom = ["Raspberry Pi 3 B", "1 GB RAM, 64 GB SD"]
-westcom = ["ThinkCentre M920q", "16 GB RAM, 256 GB SSD", "4 TB USB drive"]
+westcom = ["ThinkCentre M920q", "16 GB RAM, 256 GB SSD"]
 
-# Extra drives, reported on the live status page and by alert-watch.py.
+# Internal drives whose SMART health the host's Beszel agent reports. That needs extra
+# privileges (SYS_RAWIO, SYS_ADMIN), so only list hosts with a drive that has SMART data.
+[smart]
+westcom = ["/dev/nvme0"]
+
+# Extra drives: shown on the live status page, in Beszel and the diagram, and watched by
+# alert-watch.py. `size` is the diagram's line for the drive.
 [[disks.westcom]]
 name = "timemachine"
 label = "Time Machine drive"
 path = "/mnt/timemachine"
+size = "4 TB USB drive"
 
 # Hosts running Caddy: DNS normally points at `primary`; `standby` is the
 # manual failover target (see docs/resilience.md).

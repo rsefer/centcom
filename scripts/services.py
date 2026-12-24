@@ -80,10 +80,13 @@ def validate(config):
         if host not in hosts:
             raise ValueError(f"disks.{host}: unknown host")
         for disk in entries:
-            if (set(disk) != {"name", "label", "path"} or not NAME.fullmatch(str(disk["name"]))
+            if (set(disk) - {"size"} != {"name", "label", "path"} or not NAME.fullmatch(str(disk["name"]))
                     or not str(disk["label"]).strip()
                     or not re.fullmatch(r"(/[A-Za-z0-9_-]+)+", str(disk["path"]))):
                 raise ValueError(f"disks.{host}: each disk needs name, label and an absolute path")
+    for host, devices in config.get("smart", {}).items():
+        if host not in hosts or not all(re.fullmatch(r"/dev/[a-z0-9]+", str(d)) for d in devices):
+            raise ValueError(f"smart.{host}: list /dev devices for a known host")
     services = config.get("services")
     if not isinstance(services, dict) or not services:
         raise ValueError("services must not be empty")
@@ -285,6 +288,24 @@ def checks(config, kind):
     return rows
 
 
+def agent_binding(config, host, lines):
+    """The Beszel agent, with the host's extra drives and SMART devices."""
+    lines.extend(["  beszel-agent:", "    extends:",
+                  "      file: ../../beszel/compose.yaml", "      service: beszel-agent"])
+    devices = config.get("smart", {}).get(host, [])
+    if devices:
+        # Only the alpine image ships smartctl.
+        lines.append("    image: henrygd/beszel-agent:alpine")
+        lines.append("    devices:")
+        lines.extend(f"      - {json.dumps(f'{device}:{device}')}" for device in devices)
+        lines.extend(["    cap_add:", "      - SYS_RAWIO", "      - SYS_ADMIN"])
+    if disks(config, host):
+        lines.append("    volumes:")
+        lines.extend("      - " + json.dumps(
+            f"{disk['path']}:/extra-filesystems/{disk['name']}__{disk['label']}:ro,rslave")
+            for disk in disks(config, host))
+
+
 def disks(config, host):
     """Extra drives on a host, beyond the system disk, that the status agent reports."""
     return config.get("disks", {}).get(host, [])
@@ -329,6 +350,7 @@ def compose_bindings(config, host):
     binding(status_name, "status", [f"{address}:{config['status']['port']}:{status_port}"],
             override=True, environment={"STATUS_HOST": host},
             volumes=[f"{disk['path']}:/disks/{disk['name']}:ro,rslave" for disk in disks(config, host)])
+    agent_binding(config, host, lines)
     for name, service in config["services"].items():
         if "container" not in service:
             continue

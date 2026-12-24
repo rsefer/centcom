@@ -45,7 +45,7 @@ services:
 
   beszel-agent:
     extends:
-      file: services/beszel/compose.yaml
+      file: services/caddy/generated/{host}.compose.yaml
       service: beszel-agent
     environment:
       LISTEN: "${{{ip_var}:?Set {ip_var}}}:45876"

@@ -16,7 +16,7 @@ services:
 
   beszel-agent:
     extends:
-      file: services/beszel/compose.yaml
+      file: services/caddy/generated/eastcom.compose.yaml
       service: beszel-agent
     environment:
       LISTEN: "${TAILSCALE_IP_EASTCOM:?Set TAILSCALE_IP_EASTCOM}:45876"

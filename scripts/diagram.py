@@ -117,7 +117,9 @@ def diagram(config, root=ROOT):
         path = root / f"docker-compose.{host}.yml"
         composed[host] = compose_services(path.read_text()) if path.exists() else []
     items = {host: host_items(config, host, composed[host]) for host in config["hosts"]}
-    hardware = {host: config.get("hardware", {}).get(host, []) for host in config["hosts"]}
+    hardware = {host: [*config.get("hardware", {}).get(host, []),
+                       *(disk["size"] for disk in registry.disks(config, host) if "size" in disk)]
+                for host in config["hosts"]}
     width = max([MIN_WIDTH] + [len(h) for h in items]
                 + [len(line) for v in (*items.values(), *hardware.values()) for line in v])
     boxes = {host: box(host.upper(), hardware[host], items[host], width) for host in config["hosts"]}
