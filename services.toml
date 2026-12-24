@@ -20,6 +20,13 @@
 # Hosts in dashboard order. Each needs a docker-compose.<host>.yml.
 hosts = ["northcom", "southcom", "eastcom", "westcom"]
 
+# What each host is, shown under its name in the README diagram (one string per line).
+[hardware]
+northcom = ["Raspberry Pi 5", "8 GB RAM, 128 GB SD"]
+southcom = ["Raspberry Pi 5", "4 GB RAM, 1 TB SSD"]
+eastcom = ["Raspberry Pi 3 B", "1 GB RAM, 64 GB SD"]
+westcom = ["ThinkCentre M920q", "16 GB RAM, 256 GB SSD"]
+
 # Hosts running Caddy: DNS normally points at `primary`; `standby` is the
 # manual failover target (see docs/resilience.md).
 [proxy]

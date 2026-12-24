@@ -41,6 +41,13 @@ class DiagramTests(unittest.TestCase):
                 (Path(temp) / f"docker-compose.{host}.yml").write_text(text)
             return diagram.diagram(config, Path(temp))
 
+    def test_hardware_is_listed_directly_under_the_host_name(self):
+        lines = self.draw({**CONFIG, "hardware": {"a": ["Raspberry Pi 5", "8 GB RAM"]}}).splitlines()
+        name = next(i for i, line in enumerate(lines) if line.startswith("| A "))
+        self.assertTrue(lines[name + 1].startswith("| Raspberry Pi 5 "))
+        self.assertTrue(lines[name + 2].startswith("| 8 GB RAM "))
+        self.assertTrue(lines[name + 3].startswith("+-"))
+
     def test_compose_services_ignores_other_top_level_keys_and_nested_fields(self):
         self.assertEqual(diagram.compose_services(COMPOSE["b"]),
                          ["caddy", "app", "apps-db", "beszel", "beszel-agent", "golink"])

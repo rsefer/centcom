@@ -3,7 +3,7 @@
 
 Usage: scripts/diagram.py [--check] [--print]
 
-The diagram comes from services.toml (hosts, proxy roles, service placement) and each
+The diagram comes from services.toml (hosts, hardware, proxy roles, service placement) and each
 docker-compose.<host>.yml (what the host runs). It is written between the
 `<!-- diagram:start -->` and `<!-- diagram:end -->` markers in README.md, so run it after
 changing hosts, services or compose files (`make diagram`). --check changes nothing and
@@ -74,9 +74,11 @@ def host_items(config, host, composed):
     return items + [NAMES.get(name, name) for name in rest]
 
 
-def box(title, items, width):
+def box(title, hardware, items, width):
     border = "+" + "-" * (width + 2) + "+"
-    return [border, f"| {title:<{width}} |", border] + [f"| {item:<{width}} |" for item in items] + [border]
+    def rows(lines):
+        return [f"| {line:<{width}} |" for line in lines]
+    return [border, *rows([title, *hardware]), border, *rows(items), border]
 
 
 def layout(config, boxes, width):
@@ -115,8 +117,10 @@ def diagram(config, root=ROOT):
         path = root / f"docker-compose.{host}.yml"
         composed[host] = compose_services(path.read_text()) if path.exists() else []
     items = {host: host_items(config, host, composed[host]) for host in config["hosts"]}
-    width = max([MIN_WIDTH] + [len(i) for v in items.values() for i in v] + [len(h) for h in items])
-    boxes = {host: box(host.upper(), items[host], width) for host in config["hosts"]}
+    hardware = {host: config.get("hardware", {}).get(host, []) for host in config["hosts"]}
+    width = max([MIN_WIDTH] + [len(h) for h in items]
+                + [len(line) for v in (*items.values(), *hardware.values()) for line in v])
+    boxes = {host: box(host.upper(), hardware[host], items[host], width) for host in config["hosts"]}
     return layout(config, boxes, width)
 
 
