@@ -7,6 +7,7 @@ as text, so they need neither Docker nor PyYAML.
 """
 from pathlib import Path
 import re
+import tomllib
 import unittest
 
 
@@ -35,6 +36,16 @@ def dev_service(text):
         elif inside and not line.lstrip().startswith("#"):
             lines.append(line)
     return "\n".join(lines)
+
+
+class DevStatusTests(unittest.TestCase):
+    def test_the_checked_port_is_the_one_the_host_running_dev_publishes(self):
+        root = Path(__file__).resolve().parents[1]
+        config = tomllib.loads((root / "services.toml").read_text())
+        for host in config["hosts"]:
+            published = re.search(r'TAILSCALE_IP_\w+[^"]*}:(\d+):2222"', (root / f"docker-compose.{host}.yml").read_text())
+            checked = [e["port"] for e in config.get("ssh", {}).get(host, []) if e["name"] == "dev"]
+            self.assertEqual(checked, [int(published[1])] if published else [], host)
 
 
 class DevIsolationTests(unittest.TestCase):

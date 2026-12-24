@@ -7,7 +7,7 @@ laptop, detach, and Claude keeps running.
 
 It runs on westcom. It is not tied to a host: see [Moving it](#moving-it-to-another-host).
 It is not a web app, so it has no Caddy route, dashboard card or registry entry in
-`services.toml`; it is reached on the host's Tailscale IP, by SSH (port 18092) and by [T3 Code](#t3-code) (18093).
+`services.toml` (only an `[[ssh.<host>]]` entry for [status](#status)); it is reached on the host's Tailscale IP, by SSH (port 18092) and by [T3 Code](#t3-code) (18093).
 
 ## Isolation
 
@@ -106,6 +106,10 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
   will accept them; `remove` takes them off, and the next deploy refuses to start `dev` until
   they are installed again.
 
+## Status
+
+`[[ssh.westcom]]` in `services.toml` has westcom check that `dev` answers SSH: [Live status](dashboard.md) shows a **Dev** row, and `alert-watch.py` on westcom emails after 15 minutes without an answer. Both connect from westcom to its own Tailscale IP, so the isolation above is unchanged.
+
 ## Rex
 
 The container also runs a [Rex](https://www.superlogical.com/rex/docs/linux/installation)
@@ -178,7 +182,7 @@ default. `pm agent install` needs systemd, so the entrypoint runs the agent inst
 
 1. On the new host, move the `dev` service, `dev_home` volume and `dev_net` network from
    `docker-compose.<old>.yml` to `docker-compose.<new>.yml`, using that host's
-   `TAILSCALE_IP_<NEW>` in the port line, and set `DEV_SSH_PUBLIC_KEYS` in its `.env`.
+   `TAILSCALE_IP_<NEW>` in the port line, move the `[[ssh.<old>]]` entry in `services.toml`, and set `DEV_SSH_PUBLIC_KEYS` in its `.env`.
 2. To keep the login, clones and host key, stop `dev` on the old host and copy the volume:
    `docker run --rm -v centcom_dev_home:/v alpine tar -C /v -c . | ssh <new> 'docker run --rm -i -v centcom_dev_home:/v alpine tar -C /v -x'`.
    Skipping this starts clean: sign in again and re-clone.

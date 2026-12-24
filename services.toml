@@ -46,6 +46,13 @@ path = "/mnt/timemachine"
 size = "4 TB USB drive"
 fills = true  # Time Machine uses all of it, so "nearly full" is normal
 
+# SSH servers that are not web apps, such as dev. The host's status agent and its alert-watch.py
+# expect an SSH banner on `port` of its own Tailscale IP, so no access between hosts is needed.
+[[ssh.westcom]]
+name = "dev"
+label = "Dev"
+port = 18092
+
 # Hosts running Caddy: DNS normally points at `primary`; `standby` is the
 # manual failover target (see docs/resilience.md).
 [proxy]

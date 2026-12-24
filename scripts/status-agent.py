@@ -147,11 +147,23 @@ def dns_status(server, primary, domain, standby=None):
         return {"ok": False, "error": str(error)}
 
 
+def ssh_status(entries, address):
+    result = []
+    for entry in entries:
+        error = checks.registry.ssh_error(address, entry["port"])
+        row = {"name": entry["name"], "label": entry["label"], "ok": error is None}
+        if error:
+            row["error"] = error
+        result.append(row)
+    return result
+
+
 def status():
     domain = os.environ["VPN_DOMAIN"]
     primary = os.environ["DNS_PRIMARY_PROXY"]
     servers = json.loads(os.environ["DNS_RESOLVERS"])
     host = os.environ["STATUS_HOST"]
+    config = checks.registry.load()
     return {
         "host": host,
         "backup": backup_status(),
@@ -159,7 +171,8 @@ def status():
         "images": images_status(),
         "disk": disk_status(),
         "root_disk": root_disk(),
-        "disks": extra_disks(checks.registry.disks(checks.registry.load(), host)),
+        "disks": extra_disks(checks.registry.disks(config, host)),
+        "ssh": ssh_status(checks.registry.ssh_checks(config, host), os.environ.get("STATUS_ADDRESS")),
         "selfheal": selfheal_status(),
         "dns": {
             name: dns_status(server, primary, domain, os.environ.get("DNS_STANDBY_PROXY"))

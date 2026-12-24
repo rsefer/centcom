@@ -42,6 +42,15 @@ export function hostRows(data, now = Date.now()) {
 				disk.percent >= 0 ? { value: `${Math.round(disk.percent)}% used` } : {})
 			: { key: `disk-${disk.name}`, label: disk.label, detail: 'Check the drive\'s power and cable', state: 'bad', badge: 'Not mounted' });
 	}
+	for (const { name, label, ok, error } of data?.ssh ?? []) {
+		rows.push({
+			key: `ssh-${name}`,
+			label,
+			detail: ok ? 'Answering SSH' : error ?? 'Failed',
+			state: ok ? 'ok' : 'bad',
+			badge: ok ? 'OK' : 'Down',
+		});
+	}
 	for (const [name, result] of Object.entries(data?.dns ?? {})) {
 		rows.push({
 			key: `dns-${name}`,
