@@ -18,7 +18,7 @@ spec.loader.exec_module(dev_latest)
 COMMIT = "fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0"
 
 
-def fake_registry(claude="2.1.360", commit=COMMIT, t3="0.1.17"):
+def fake_registry(claude="2.1.360", commit=COMMIT, t3="0.1.17", openclaw="2026.9.1"):
     def get(url):
         if url == dev_latest.NPM_URL:
             return json.dumps({"name": "@anthropic-ai/claude-code", "version": claude})
@@ -26,6 +26,8 @@ def fake_registry(claude="2.1.360", commit=COMMIT, t3="0.1.17"):
             return json.dumps({"version": "1.0.1", "commit": commit, "artifacts": []})
         if url == dev_latest.T3_URL:
             return json.dumps({"name": "t3", "version": t3})
+        if url == dev_latest.OPENCLAW_URL:
+            return json.dumps({"name": "openclaw", "version": openclaw})
         raise AssertionError(f"unexpected URL {url}")
     return get
 
@@ -48,7 +50,7 @@ class DevLatestTests(unittest.TestCase):
     def test_looks_up_both_and_remembers_them(self):
         found, warnings = self.resolve(fake_registry())
         self.assertEqual(found, {"DEV_CLAUDE_CODE_VERSION": "2.1.360", "DEV_REX_RELEASE": COMMIT,
-                                 "DEV_T3_VERSION": "0.1.17"})
+                                 "DEV_T3_VERSION": "0.1.17", "DEV_OPENCLAW_VERSION": "2026.9.1"})
         self.assertEqual(warnings, [])
         self.assertIn("DEV_CLAUDE_CODE_VERSION=2.1.360", self.cache.read_text())
 
@@ -56,7 +58,7 @@ class DevLatestTests(unittest.TestCase):
         self.resolve(fake_registry())
         found, warnings = self.resolve(offline)
         self.assertEqual(found, {"DEV_CLAUDE_CODE_VERSION": "2.1.360", "DEV_REX_RELEASE": COMMIT,
-                                 "DEV_T3_VERSION": "0.1.17"})
+                                 "DEV_T3_VERSION": "0.1.17", "DEV_OPENCLAW_VERSION": "2026.9.1"})
         self.assertTrue(any("last known" in w for w in warnings))
 
     def test_one_failing_source_does_not_lose_the_other(self):
@@ -73,7 +75,7 @@ class DevLatestTests(unittest.TestCase):
     def test_offline_with_nothing_remembered_finds_nothing(self):
         found, warnings = self.resolve(offline)
         self.assertEqual(found, {})
-        self.assertEqual(len(warnings), 3)
+        self.assertEqual(len(warnings), 4)
 
     def test_cached_only_never_touches_the_network(self):
         self.resolve(fake_registry())
@@ -99,6 +101,12 @@ class DevLatestTests(unittest.TestCase):
                 with self.assertRaises((ValueError, TypeError)):
                     dev_latest.parse_rex(json.dumps({"commit": bad}))
 
+    def test_openclaw_rereleases_are_accepted_and_nothing_else_after_the_version(self):
+        self.assertEqual(dev_latest.parse_openclaw('{"version": "2026.9.1-2"}'), "2026.9.1-2")
+        for bad in ("2026.9.1-beta.1", "2026.9.1; id", "latest"):
+            with self.subTest(version=bad), self.assertRaises(ValueError):
+                dev_latest.parse_openclaw(json.dumps({"version": bad}))
+
     def test_a_poisoned_cache_is_ignored(self):
         self.cache.write_text("DEV_CLAUDE_CODE_VERSION=1.0.0; id\nDEV_REX_RELEASE=nope\n")
         found, _ = self.resolve(offline, cached_only=True)
@@ -107,7 +115,7 @@ class DevLatestTests(unittest.TestCase):
     def test_output_is_only_export_lines(self):
         found, _ = self.resolve(fake_registry())
         for name, value in found.items():
-            self.assertRegex(f"export {name}={value}", r"^export DEV_[A-Z0-9_]+=[0-9a-f.]+$")
+            self.assertRegex(f"export {name}={value}", r"^export DEV_[A-Z0-9_]+=[0-9a-f.-]+$")
 
 
 if __name__ == "__main__":

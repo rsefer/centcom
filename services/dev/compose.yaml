@@ -15,13 +15,14 @@ services:
       service: service-defaults
     build:
       context: .
-      # Claude Code, Rex and T3 Code track their latest releases: reload.sh runs scripts/dev-latest.py,
+      # Claude Code, Rex, T3 Code and OpenClaw track their latest releases: reload.sh runs scripts/dev-latest.py,
       # which sets these, so the image rebuilds only when a release appears. Set
-      # DEV_CLAUDE_CODE_VERSION or DEV_T3_VERSION in .env to pin one if a release breaks.
+      # DEV_CLAUDE_CODE_VERSION, DEV_T3_VERSION or DEV_OPENCLAW_VERSION in .env to pin one.
       args:
         CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-latest}
         REX_RELEASE: ${DEV_REX_RELEASE:-latest}
         T3_VERSION: ${DEV_T3_VERSION:-latest}
+        OPENCLAW_VERSION: ${DEV_OPENCLAW_VERSION:-latest}
     image: centcom-dev:local
     container_name: dev
     hostname: dev
@@ -33,6 +34,7 @@ services:
       DEV_SSH_PUBLIC_KEYS: ${DEV_SSH_PUBLIC_KEYS:?Set DEV_SSH_PUBLIC_KEYS to your SSH public key}
       GH_TOKEN: ${DEV_GH_TOKEN:-}
       DEV_REX_TAILSCALE: ${DEV_REX_TAILSCALE:-}
+      DEV_OPENCLAW_URL: ${DEV_OPENCLAW_URL:-}
     volumes:
       - dev_home:/home/dev
     networks:

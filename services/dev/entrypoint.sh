@@ -1,5 +1,6 @@
 #!/bin/bash
-# Prepares the dev user's home (a volume), then runs sshd, the Rex server and the T3 Code server.
+# Prepares the dev user's home (a volume), then runs sshd, the Rex server, the T3 Code server
+# and, when DEV_OPENCLAW_URL is set, the OpenClaw gateway.
 # Everything derived from .env is rewritten on each start, so .env stays the source
 # of truth; everything the user creates (clones, Claude login, shell history, Rex's saved
 # sessions) is kept.
@@ -29,8 +30,11 @@ fi
 # must not try to update itself in place; change DEV_CLAUDE_CODE_VERSION and reload.
 # XDG_RUNTIME_DIR must match the server's, or `rex` in an SSH session (and so every
 # Rex client over SSH) would look for the server's socket in the wrong place.
+# The OpenClaw install is read-only for dev, and there is no network to announce it on.
+export OPENCLAW_NO_AUTO_UPDATE=1 OPENCLAW_NO_RESPAWN=1 OPENCLAW_DISABLE_BONJOUR=1
 {
 	echo "DISABLE_AUTOUPDATER=1"
+	echo "OPENCLAW_NO_AUTO_UPDATE=1"
 	echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
 	if [ -n "${GH_TOKEN:-}" ]; then
 		echo "GH_TOKEN=$GH_TOKEN"
@@ -84,14 +88,50 @@ rex_supervisor=$!
 ) &
 t3_supervisor=$!
 
+# The OpenClaw gateway, off unless DEV_OPENCLAW_URL says where browsers will open it (it takes
+# about 1 GB of memory). Every client needs the gateway token, and a new browser must also be
+# approved here (`openclaw devices approve`). The connection settings are rewritten on each
+# start; the token is made once and, with everything else, kept in ~/.openclaw.
+openclaw_supervisor=""
+if [ -n "${DEV_OPENCLAW_URL:-}" ]; then
+	(
+		umask 077
+		child=""
+		trap 'kill "$child" 2>/dev/null; wait; exit 0' TERM
+		settings="$(jq -cn --arg url "${DEV_OPENCLAW_URL%/}" '[
+			{path: "gateway.mode", value: "local"},
+			{path: "gateway.bind", value: "lan"},
+			{path: "gateway.auth.mode", value: "token"},
+			{path: "gateway.controlUi.allowedOrigins",
+			 value: [$url, "http://localhost:18789", "http://127.0.0.1:18789"]},
+			{path: "update.checkOnStart", value: false}]')"
+		while :; do
+			if openclaw config set --batch-json "$settings" > /dev/null; then
+				# Fails, leaving it alone, when there is a token already.
+				openclaw config set gateway.auth.token "$(openssl rand -hex 32)" \
+					--expect-current-absent > /dev/null 2>&1 || true
+				openclaw gateway run --port 18789 > /dev/null &
+				child=$!
+				wait "$child" || true
+			fi
+			echo "openclaw gateway exited; restarting in 5s" >&2
+			sleep 5 &
+			child=$!
+			wait "$child"
+		done
+	) &
+	openclaw_supervisor=$!
+fi
+
 /usr/sbin/sshd -D -e -f /etc/dev/sshd_config &
 sshd_pid=$!
 
-# On `docker stop`, stop T3 Code cleanly and let Rex save its sessions (they come back on the next start) before
+# On `docker stop`, stop T3 Code and OpenClaw cleanly and let Rex save its sessions (they come back on the next start) before
 # everything goes. The supervisor is killed first so it does not restart the server.
 stop() {
 	trap '' TERM INT
-	kill "$rex_supervisor" "$t3_supervisor" 2>/dev/null || true
+	# shellcheck disable=SC2086
+	kill "$rex_supervisor" "$t3_supervisor" $openclaw_supervisor 2>/dev/null || true
 	rex server stop > /dev/null 2>&1 || true
 	kill "$sshd_pid" 2>/dev/null || true
 	wait
@@ -101,5 +141,6 @@ trap stop TERM INT
 
 wait "$sshd_pid"
 status=$?
-kill "$rex_supervisor" "$t3_supervisor" 2>/dev/null || true
+# shellcheck disable=SC2086
+kill "$rex_supervisor" "$t3_supervisor" $openclaw_supervisor 2>/dev/null || true
 exit "$status"

@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 
 ENV LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 
@@ -31,7 +31,7 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/dev-entrypoint
 COPY --chmod=0755 install-rex.sh /usr/local/bin/install-rex
 COPY --chmod=0755 install-t3.sh /usr/local/bin/install-t3
 
-# Rex, T3 Code and Claude Code follow their latest releases. scripts/dev-latest.py (run by reload.sh)
+# Rex, T3 Code, OpenClaw and Claude Code follow their latest releases. scripts/dev-latest.py (run by reload.sh)
 # looks up the current versions and passes them in, so these layers are rebuilt only when
 # a release appears, and are otherwise cached. Rex is first because it changes less often, and
 # a new Claude Code release then rebuilds only the last layer. Built by hand without those
@@ -41,6 +41,11 @@ RUN install-rex
 
 ARG T3_VERSION=latest
 RUN install-t3 "${T3_VERSION}"
+
+# Installed even when off (DEV_OPENCLAW_URL), so turning it on needs no new image.
+ARG OPENCLAW_VERSION=latest
+RUN npm install -g --allow-scripts=openclaw "openclaw@${OPENCLAW_VERSION}" \
+ && npm cache clean --force
 
 ARG CLAUDE_CODE_VERSION=latest
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
