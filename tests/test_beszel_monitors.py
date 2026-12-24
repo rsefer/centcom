@@ -48,7 +48,7 @@ class FakePocketBase(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path.endswith("/auth-with-password"):
             if body["password"] == self.password:
-                return self.reply(200, {"token": "tok"})
+                return self.reply(200, {"token": "tok", "record": {"id": "me"}})
             return self.reply(400, {"message": "Failed to authenticate."})
         if self.headers.get("Authorization") != "tok":
             return self.reply(401, {})
@@ -60,7 +60,8 @@ class FakePocketBase(http.server.BaseHTTPRequestHandler):
             return self.reply(401, {})
         if "/collections/systems/" in self.path:
             return self.reply(200, {"totalPages": 1, "items": [
-                {"id": "sys-south", "name": "south"}, {"id": "sys-north", "name": "north"}]})
+                {"id": "sys-south", "name": "south", "host": "/beszel_socket/beszel.sock"},
+                {"id": "sys-north", "name": "north", "host": "100.1.1.1"}]})
         self.reply(200, {"totalPages": 1, "items": self.monitors})
 
 
@@ -78,6 +79,23 @@ class BeszelMonitorTests(unittest.TestCase):
     def run_sync(self, system="south", dry_run=False, password="right"):
         hub = sync.Hub(self.url, "me@example.com", password)
         return sync.sync(CONFIG, VALUES, hub, system, dry_run, out=self.lines.append)
+
+    def test_only_hosts_missing_from_the_hub_are_added(self):
+        config = {**CONFIG, "hosts": ["north", "south", "east", "west", "renamed", "noip"]}
+        values = {**VALUES, "TAILSCALE_IP_EAST": "100.1.1.3", "TAILSCALE_IP_WEST": "100.1.1.4",
+                  "TAILSCALE_IP_RENAMED": "100.1.1.1"}
+        hub = sync.Hub(self.url, "me@example.com", "right")
+        hosts = ["north", "south", "west", "renamed", "noip"]
+        self.assertEqual(sync.sync_systems(config, values, hub, "south", hosts,
+                                           dry_run=True, out=self.lines.append), 1)
+        self.assertEqual(FakePocketBase.created, [])
+        sync.sync_systems(config, values, hub, "south", hosts, out=self.lines.append)
+        self.assertEqual(FakePocketBase.created,
+                         [{"name": "west", "host": "100.1.1.4", "port": "45876", "users": ["me"]}])
+
+    def test_every_host_with_an_agent_is_found(self):
+        config = sync.registry.load()
+        self.assertEqual(sync.agent_hosts(config), ["northcom", "southcom", "eastcom", "westcom"])
 
     def test_desired_monitors_follow_the_registry(self):
         wanted = sync.desired(CONFIG, VALUES)
@@ -143,7 +161,8 @@ class BeszelMonitorTests(unittest.TestCase):
         values = dict(VALUES, BESZEL_HUB_EMAIL="me@example.com", BESZEL_HUB_PASSWORD="wrong",
                       BESZEL_HUB_URL=self.url, BESZEL_MONITOR_SYSTEM="south")
         with patch.object(sync, "settings", return_value=values), \
-                patch.object(sync.registry, "load", return_value=CONFIG):
+                patch.object(sync.registry, "load", return_value=CONFIG), \
+                patch.object(sync, "agent_hosts", return_value=CONFIG["hosts"]):
             self.assertEqual(sync.main([]), 1)
             values["BESZEL_HUB_PASSWORD"] = "right"
             self.assertEqual(sync.main(["--dry-run"]), 0)

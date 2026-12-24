@@ -117,10 +117,10 @@ for service in caddy rss pihole executor beszel; do
 		esac
 	fi
 done
-# Add Beszel network monitors for any service that lacks one. Add-only and
+# Add the Beszel systems and network monitors the hub lacks. Add-only and
 # non-fatal: it skips itself until the hub login is in .env.
 if printf '%s\n' "$services" | grep -Fxq beszel; then
-	python3 scripts/sync-beszel-monitors.py || echo "Warning: Beszel monitor sync failed"
+	python3 scripts/sync-beszel-monitors.py || echo "Warning: Beszel sync failed"
 fi
 # Give new FreshRSS categories the duplicate-title filter. Non-fatal.
 if printf '%s\n' "$services" | grep -Fxq rss; then

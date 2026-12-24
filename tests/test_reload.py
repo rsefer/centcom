@@ -129,12 +129,12 @@ class ReloadTests(unittest.TestCase):
         self.env["TEST_SERVICES"] = "caddy\nbeszel"
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Beszel monitors skipped", result.stdout)
+        self.assertIn("Beszel sync skipped", result.stdout)
         self.assertIn("compose ps -q beszel", self.log.read_text().splitlines())
         del self.env["TEST_SERVICES"]
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("Beszel monitors", result.stdout)
+        self.assertNotIn("Beszel sync", result.stdout)
 
     def test_rollback_skips_image_pull(self):
         self.env["RELOAD_SKIP_PULL"] = "1"

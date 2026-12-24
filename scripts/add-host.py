@@ -144,8 +144,8 @@ def main(argv):
             "hosts do) and to their placement in services.toml; the host table in docs/hosts.md "
             "lists what it runs.".format(args.host),
             "Run `make generate && make test`, commit and push to main.",
-            f"Run `make new-host HOST={args.host}`: it provisions the Pi and records {ip_var}.",
-            "Add the host to the Beszel hub by hand (see docs/hosts.md)."]
+            f"Run `make new-host HOST={args.host}`: it provisions the Pi and records {ip_var}."
+            "The next hub host deploy adds it to Beszel (`make new-host` runs one)."]
     if hosts_doc_missed:
         todo.insert(1, "Add the host to the table in docs/hosts.md (no table was found).")
     for number, item in enumerate(todo, 1):
