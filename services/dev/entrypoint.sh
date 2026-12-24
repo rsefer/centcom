@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prepares the dev user's home (a volume), then runs sshd and the Rex server side by side.
+# Prepares the dev user's home (a volume), then runs sshd, the Rex server and the T3 Code server.
 # Everything derived from .env is rewritten on each start, so .env stays the source
 # of truth; everything the user creates (clones, Claude login, shell history, Rex's saved
 # sessions) is kept.
@@ -64,14 +64,34 @@ fi
 ) &
 rex_supervisor=$!
 
+# The T3 Code server, which the desktop and mobile apps and linked environments reach on the
+# port the host file publishes (pairing required). The SSH environment adopts this server
+# rather than starting another. Its stdout is dropped because it prints an admin pairing link
+# there, which would end up in `docker logs`; its own logs are in ~/.t3/userdata/logs.
+(
+	umask 022
+	child=""
+	trap 'kill "$child" 2>/dev/null; wait; exit 0' TERM
+	while :; do
+		t3 serve --host 0.0.0.0 --port 3773 "$home/work" > /dev/null &
+		child=$!
+		wait "$child" || true
+		echo "t3 server exited; restarting in 5s" >&2
+		sleep 5 &
+		child=$!
+		wait "$child"
+	done
+) &
+t3_supervisor=$!
+
 /usr/sbin/sshd -D -e -f /etc/dev/sshd_config &
 sshd_pid=$!
 
-# On `docker stop`, let Rex save its sessions (they come back on the next start) before
+# On `docker stop`, stop T3 Code cleanly and let Rex save its sessions (they come back on the next start) before
 # everything goes. The supervisor is killed first so it does not restart the server.
 stop() {
 	trap '' TERM INT
-	kill "$rex_supervisor" 2>/dev/null || true
+	kill "$rex_supervisor" "$t3_supervisor" 2>/dev/null || true
 	rex server stop > /dev/null 2>&1 || true
 	kill "$sshd_pid" 2>/dev/null || true
 	wait
@@ -81,5 +101,5 @@ trap stop TERM INT
 
 wait "$sshd_pid"
 status=$?
-kill "$rex_supervisor" 2>/dev/null || true
+kill "$rex_supervisor" "$t3_supervisor" 2>/dev/null || true
 exit "$status"

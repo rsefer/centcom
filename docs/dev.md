@@ -7,7 +7,7 @@ laptop, detach, and Claude keeps running.
 
 It runs on westcom. It is not tied to a host: see [Moving it](#moving-it-to-another-host).
 It is not a web app, so it has no Caddy route, dashboard card or registry entry in
-`services.toml`; it is reached by SSH on the host's Tailscale IP, port 18092.
+`services.toml`; it is reached on the host's Tailscale IP, by SSH (port 18092) and by [T3 Code](#t3-code) (18093).
 
 ## Isolation
 
@@ -22,8 +22,8 @@ cut off from everything else here:
 - It runs as an unprivileged user, with **no capabilities, no sudo, no Docker socket and no bind
   mounts**. It cannot see this repository or `.env`. sshd runs as that user too, so it can
   log in as nobody else.
-- Only admins on the tailnet can reach port 18092, and not the other hosts
-  ([policy](networking.md)). Login is by key only.
+- Only admins on the tailnet can reach ports 18092 (SSH, key only) and 18093 ([T3 Code](#t3-code),
+  pairing required), and not the other hosts ([policy](networking.md)).
 
 The firewall is a systemd unit that reapplies the rules at boot and when Docker restarts.
 You install it once by hand (it needs sudo, which a deploy does not have). `make reload`
@@ -40,7 +40,7 @@ token (below) and reach the internet. Give it only credentials you could lose.
    double quotes, and `|` between several keys. Optionally `DEV_GH_TOKEN`, a fine-grained GitHub token
    limited to the repositories it needs (contents read/write; leave `main` protected so it
    can only push branches). Limits and an optional Claude Code pin are in `.env.sample`.
-2. `make policy-apply` to open port 18092 to admins.
+2. `make policy-apply` to open ports 18092 and 18093 to admins.
 3. Install the firewall once, on the host that runs `dev` (it asks for the sudo password):
    `ssh -t westcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Run it again if
    a later deploy says the rules changed.
@@ -80,9 +80,9 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
 
 ## Operating it
 
-- **Claude Code and Rex follow their latest releases.** Each `make deploy` looks up the
+- **Claude Code, Rex and T3 Code follow their latest releases.** Each `make deploy` looks up the
   current versions (`scripts/dev-latest.py`) and passes them to the image build, which
-  rebuilds only the layer for whichever one changed; a deploy with nothing new leaves the
+  rebuilds only the layer for whichever changed; a deploy with nothing new leaves the
   running container alone. The last lookup is kept in `.dev-latest.env` on the host, so a
   deploy while the registry is unreachable builds the same versions again, and a rollback
   reuses it. If a release breaks something, set `DEV_CLAUDE_CODE_VERSION=<version>` in `.env`
@@ -139,6 +139,16 @@ that outlive your connection. It is optional: SSH and tmux work without it.
   `~/.local/state/rex` in the volume. Keep the Rex app on your devices up to date: a client and
   server a few releases apart may not agree on the protocol.
 
+## T3 Code
+
+The container runs a [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) server from boot, on port 18093 of the host's Tailscale IP, admins only. Pairing is required.
+
+- **Use it from the app.** Over SSH, open **Settings > Environments > Add environment > SSH** and enter `dev`; it adopts the running server.
+- **Link it** (so your Mac's agents can delegate to `dev` and move threads there). Make a code with `ssh dev t3 pair`, then in **Settings > Environments > Linked environments > Link** enter `http://westcom.<tailnet>.ts.net:18093` and the code. Use the full `.ts.net` name: T3 Code refuses plain HTTP to a short name or a `100.x` address. Leave **Also link dev back** off, since the firewall blocks the tailnet. The link is saved in `dev_home` and survives restarts, but expires after 30 days unused.
+- **Versions.** The server follows the latest release like Claude Code and Rex; set `DEV_T3_VERSION` in `.env` to pin it. Update it by deploying, not from the app.
+- **Restarts.** Recreating `dev` (a new release or a changed limit) stops running threads.
+- **Logs.** `~/.t3/userdata/logs` in the container. Its stdout is discarded because it prints a pairing link.
+
 ## Moving it to another host
 
 1. On the new host, move the `dev` service, `dev_home` volume and `dev_net` network from
@@ -158,5 +168,3 @@ The image builds for amd64 and arm64, so any host works.
   working directory. The plan is a script that commits work to a branch, copies the
   conversation across, and runs `claude --resume` here. This needs a spike to check
   that resume works across machines and paths.
-- **T3 Code.** A T3 Code server in this container, linked as an environment, would give handoff
-  natively. The container's isolation would carry over unchanged.

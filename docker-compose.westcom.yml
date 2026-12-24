@@ -24,6 +24,8 @@ services:
       service: dev
     ports:
       - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18092:2222"
+      # T3 Code server, for the app and linked environments (pairing required).
+      - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18093:3773"
 
   # Time Machine share on the external drive (docs/timemachine.md).
   timemachine:

@@ -18,12 +18,14 @@ spec.loader.exec_module(dev_latest)
 COMMIT = "fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0"
 
 
-def fake_registry(claude="2.1.360", commit=COMMIT):
+def fake_registry(claude="2.1.360", commit=COMMIT, t3="0.1.17"):
     def get(url):
         if url == dev_latest.NPM_URL:
             return json.dumps({"name": "@anthropic-ai/claude-code", "version": claude})
         if url == dev_latest.REX_URL:
             return json.dumps({"version": "1.0.1", "commit": commit, "artifacts": []})
+        if url == dev_latest.T3_URL:
+            return json.dumps({"name": "t3", "version": t3})
         raise AssertionError(f"unexpected URL {url}")
     return get
 
@@ -45,14 +47,16 @@ class DevLatestTests(unittest.TestCase):
 
     def test_looks_up_both_and_remembers_them(self):
         found, warnings = self.resolve(fake_registry())
-        self.assertEqual(found, {"DEV_CLAUDE_CODE_VERSION": "2.1.360", "DEV_REX_RELEASE": COMMIT})
+        self.assertEqual(found, {"DEV_CLAUDE_CODE_VERSION": "2.1.360", "DEV_REX_RELEASE": COMMIT,
+                                 "DEV_T3_VERSION": "0.1.17"})
         self.assertEqual(warnings, [])
         self.assertIn("DEV_CLAUDE_CODE_VERSION=2.1.360", self.cache.read_text())
 
     def test_falls_back_to_the_last_lookup_when_offline(self):
         self.resolve(fake_registry())
         found, warnings = self.resolve(offline)
-        self.assertEqual(found, {"DEV_CLAUDE_CODE_VERSION": "2.1.360", "DEV_REX_RELEASE": COMMIT})
+        self.assertEqual(found, {"DEV_CLAUDE_CODE_VERSION": "2.1.360", "DEV_REX_RELEASE": COMMIT,
+                                 "DEV_T3_VERSION": "0.1.17"})
         self.assertTrue(any("last known" in w for w in warnings))
 
     def test_one_failing_source_does_not_lose_the_other(self):
@@ -69,7 +73,7 @@ class DevLatestTests(unittest.TestCase):
     def test_offline_with_nothing_remembered_finds_nothing(self):
         found, warnings = self.resolve(offline)
         self.assertEqual(found, {})
-        self.assertEqual(len(warnings), 2)
+        self.assertEqual(len(warnings), 3)
 
     def test_cached_only_never_touches_the_network(self):
         self.resolve(fake_registry())
@@ -103,7 +107,7 @@ class DevLatestTests(unittest.TestCase):
     def test_output_is_only_export_lines(self):
         found, _ = self.resolve(fake_registry())
         for name, value in found.items():
-            self.assertRegex(f"export {name}={value}", r"^export DEV_[A-Z_]+=[0-9a-f.]+$")
+            self.assertRegex(f"export {name}={value}", r"^export DEV_[A-Z0-9_]+=[0-9a-f.]+$")
 
 
 if __name__ == "__main__":

@@ -118,6 +118,7 @@ class DevIsolationTests(unittest.TestCase):
         # would differ between a reload and boot recovery, which has no such variables.
         self.assertIn("CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-latest}", COMPOSE)
         self.assertIn("REX_RELEASE: ${DEV_REX_RELEASE:-latest}", COMPOSE)
+        self.assertIn("T3_VERSION: ${DEV_T3_VERSION:-latest}", COMPOSE)
         self.assertIn("image: centcom-dev:local", COMPOSE)
         self.assertNotRegex(DOCKERFILE, r"sha256:?\s*=?\s*[0-9a-f]{64}")
 
@@ -138,6 +139,18 @@ class DevIsolationTests(unittest.TestCase):
         self.assertLess(script.index("sha256sum -c"), script.index("tar -xzf"))
         self.assertIn("https://blob.superlogical.com/*", script)  # the download host is checked
         self.assertNotRegex(script, r"\|\s*(ba)?sh\b")  # never piped into a shell
+
+    def test_t3_is_published_only_on_the_tailscale_ip_and_logs_no_pairing_link(self):
+        for path in ROOT.glob("docker-compose.*.yml"):
+            service = dev_service(path.read_text())
+            if service:
+                ports = re.findall(r'^\s+- "([^"]+:3773)"', service, re.M)
+                self.assertEqual(len(ports), 1, service)
+                self.assertRegex(ports[0], r"^\$\{TAILSCALE_IP_[A-Z]+:\?[^}]+\}:18093:3773$")
+        entrypoint = code(ROOT / "services/dev/entrypoint.sh")
+        self.assertRegex(entrypoint, r't3 serve [^\n]* > /dev/null &')
+        install = code(ROOT / "services/dev/install-t3.sh")
+        self.assertLess(install.index("sha256sum -c"), install.index("tar -xzf"))
 
     def test_rex_runs_beside_sshd_without_being_able_to_take_it_down(self):
         entrypoint = code(ROOT / "services/dev/entrypoint.sh")

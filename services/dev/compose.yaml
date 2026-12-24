@@ -15,17 +15,18 @@ services:
       service: service-defaults
     build:
       context: .
-      # Claude Code and Rex track their latest releases: reload.sh runs scripts/dev-latest.py,
+      # Claude Code, Rex and T3 Code track their latest releases: reload.sh runs scripts/dev-latest.py,
       # which sets these, so the image rebuilds only when a release appears. Set
-      # DEV_CLAUDE_CODE_VERSION in .env to pin Claude Code if a release breaks.
+      # DEV_CLAUDE_CODE_VERSION or DEV_T3_VERSION in .env to pin one if a release breaks.
       args:
         CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-latest}
         REX_RELEASE: ${DEV_REX_RELEASE:-latest}
+        T3_VERSION: ${DEV_T3_VERSION:-latest}
     image: centcom-dev:local
     container_name: dev
     hostname: dev
     init: true
-    # Time for the Rex server to save its sessions when the container stops.
+    # Time for the Rex and T3 Code servers to save its sessions when the container stops.
     stop_grace_period: 30s
     user: "1000:1000"
     environment:

@@ -29,14 +29,18 @@ COPY sshd_config /etc/dev/sshd_config
 COPY tmux.conf /etc/tmux.conf
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/dev-entrypoint
 COPY --chmod=0755 install-rex.sh /usr/local/bin/install-rex
+COPY --chmod=0755 install-t3.sh /usr/local/bin/install-t3
 
-# Rex and Claude Code follow their latest releases. scripts/dev-latest.py (run by reload.sh)
-# looks up the current versions and passes them in, so these two layers are rebuilt only when
+# Rex, T3 Code and Claude Code follow their latest releases. scripts/dev-latest.py (run by reload.sh)
+# looks up the current versions and passes them in, so these layers are rebuilt only when
 # a release appears, and are otherwise cached. Rex is first because it changes less often, and
 # a new Claude Code release then rebuilds only the last layer. Built by hand without those
 # arguments, they take whatever is latest at that moment.
 ARG REX_RELEASE=latest
 RUN install-rex
+
+ARG T3_VERSION=latest
+RUN install-t3 "${T3_VERSION}"
 
 ARG CLAUDE_CODE_VERSION=latest
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \

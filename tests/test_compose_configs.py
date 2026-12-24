@@ -221,7 +221,7 @@ class ComposeConfigTests(unittest.TestCase):
         config = self.config("westcom")
         self.assertLessEqual({"beszel-agent", "status-agent", "dev"}, set(config["services"]))
         self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["dev"]["ports"]},
-                         {("100.64.0.4", "18092")})
+                         {("100.64.0.4", "18092"), ("100.64.0.4", "18093")})
 
     def test_southcom_reuses_service_paths_and_binds_to_tailnet(self):
         config = self.config("southcom")
