@@ -1,6 +1,8 @@
 import subprocess
 import unittest
 
+from pathlib import Path
+
 from remote_fixture import COMMIT_MESSAGE, RemoteHostsFixture
 
 
@@ -69,6 +71,11 @@ class RemoteDeployTests(RemoteHostsFixture):
         self.assertTrue(any("checks" in line and "✓" in line for line in lines))
         self.assertIn("Container caddy Recreate", log.read_text())  # nothing is lost
         self.assertIn("== deploy southcom", log.read_text())
+
+    def test_connects_over_tailscale_when_the_local_name_fails(self):
+        self.deploy(TEST_FALLBACK_IP="100.1.2.3")
+        calls = Path(f"{self.log}.ssh").read_text()
+        self.assertIn("HostName=100.1.2.3 -o HostKeyAlias=northcom.local northcom.local", calls)
 
     def test_a_host_already_at_the_commit_says_so(self):
         self.noisy()

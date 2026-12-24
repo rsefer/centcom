@@ -25,6 +25,9 @@ class RemoteHostsFixture(unittest.TestCase):
         (self.work / "scripts").mkdir()
         for name in ("remote-deploy.sh", "remote-rollback.sh", "remote-lib.sh"):
             shutil.copy(SCRIPTS / name, self.work / "scripts" / name)
+        # Prints the address a test sets, as hostaddr.py does when <host>.local does not resolve.
+        (self.work / "scripts" / "hostaddr.py").write_text(
+            "import os\nprint(os.environ.get('TEST_FALLBACK_IP', ''))\n")
         for name in ("setup-cron.sh", "reload.sh"):
             script = self.work / "scripts" / name
             script.write_text('#!/bin/sh\nprintf "%s %s%s\\n" "$TEST_HOST" "' + name +
@@ -63,6 +66,7 @@ class RemoteHostsFixture(unittest.TestCase):
         ssh = self.bin / "ssh"
         ssh.write_text(
             "#!/bin/sh\n"
+            'printf "%s\\n" "$*" >> "$TEST_LOG.ssh"\n'
             "while [ \"$#\" -gt 0 ]; do\n"
             "  case \"$1\" in northcom.local|southcom.local) break;; esac\n"
             "  shift\n"

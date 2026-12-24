@@ -18,6 +18,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("centcom_hostaddr", ROOT / "scripts" / "hostaddr.py")
+hostaddr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hostaddr)
 spec = importlib.util.spec_from_file_location("centcom_services", ROOT / "scripts" / "services.py")
 registry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(registry)
@@ -67,7 +70,7 @@ def rewrite(text, wanted):
 
 def ssh(user, host, cmd, stdin=None):
     return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                           f"{user}@{host}.local", cmd], input=stdin,
+                           *hostaddr.ssh_options(host), f"{user}@{host}.local", cmd], input=stdin,
                           capture_output=True, text=True)
 
 

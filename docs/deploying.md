@@ -47,6 +47,13 @@ skips the symlink expectation like `make deploy`. It also flags a container
 still running an older image than its tag points at; Compose's dry run does not
 notice that, and `make reload` recreates such containers.
 
+### Reaching the hosts
+
+The workstation scripts connect to `<host>.local`. If that name does not resolve and Tailscale is
+connected, `make deploy`, `make rollback`, `make check-hosts`, `make check-images` and the env
+commands use the host's Tailscale address instead (`scripts/hostaddr.py`), checking the same SSH
+host key. Setting up a new host (`make new-host`) still needs the local network.
+
 ### Checking for outdated images
 
 `make check-images` (read-only, from your workstation) asks each image's registry

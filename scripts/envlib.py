@@ -13,6 +13,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("centcom_hostaddr", ROOT / "scripts" / "hostaddr.py")
+hostaddr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hostaddr)
 spec = importlib.util.spec_from_file_location("centcom_services", ROOT / "scripts" / "services.py")
 registry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(registry)
@@ -149,7 +152,7 @@ class Remote:
 
     def ssh(self, command, stdin=None):
         return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                               self.destination, command],
+                               *hostaddr.ssh_options(self.name), self.destination, command],
                               input=stdin, capture_output=True, text=True)
 
     def read(self):

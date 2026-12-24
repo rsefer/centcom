@@ -9,7 +9,8 @@
 #   resolve_hosts TARGET REF  set HOSTS: every host with a docker-compose.<host>.yml
 #                             at REF when TARGET is "all", else the validated TARGET
 #   connect HOST CMD...       run CMD on HOST over SSH (<host>.local when TARGET_HOST
-#                             is "all", otherwise HOST is the SSH name as given)
+#                             is "all", otherwise HOST is the SSH name as given); when
+#                             HOST.local does not resolve, over Tailscale (hostaddr.py)
 SSH_CONTROL_DIR="$(mktemp -d /tmp/centcom-ssh.XXXXXX)"
 SSH_OPTS="-o ControlMaster=auto -o ControlPath=$SSH_CONTROL_DIR/%C -o ControlPersist=10m"
 
@@ -50,12 +51,29 @@ resolve_hosts() {
 	fi
 }
 
+# Looked up once per run and host; empty when HOST.local works.
+tailscale_fallback() {
+	cache="$SSH_CONTROL_DIR/ip-$1"
+	[ -f "$cache" ] || python3 scripts/hostaddr.py "$1" > "$cache" || :
+	cat "$cache"
+}
+
 connect() {
 	host="$1"
 	shift
 	if [ "$TARGET_HOST" = all ]; then
+		ip="$(tailscale_fallback "$host")"
 		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 \
-			-o "HostName=$host" -o "HostKeyAlias=$host.local" "$host.local" "$@"
+			-o "HostName=${ip:-$host}" -o "HostKeyAlias=$host.local" "$host.local" "$@"
+		return
+	fi
+	ip=""
+	case "$host" in
+		*.local) ip="$(tailscale_fallback "${host%.local}")" ;;
+	esac
+	if [ -n "$ip" ]; then
+		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 \
+			-o "HostName=$ip" -o "HostKeyAlias=$host" "$host" "$@"
 	else
 		ssh $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=10 "$host" "$@"
 	fi

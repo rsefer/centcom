@@ -18,6 +18,7 @@ running container image IDs, then reports drift:
 * the same image reference resolving to different registry digests per host
 """
 
+import importlib.util
 import re
 import subprocess
 import sys
@@ -26,6 +27,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST_FILE = re.compile(r"^docker-compose\.([a-z0-9][a-z0-9-]*)\.yml$")
+spec = importlib.util.spec_from_file_location("centcom_hostaddr", ROOT / "scripts" / "hostaddr.py")
+hostaddr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hostaddr)
 SAFE_NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._/-]*$")
 
 PLAN_VERBS = {"Recreate": "recreate", "Create": "create", "Starting": "start",
@@ -173,8 +177,11 @@ def discover_hosts():
 def connect(host, target):
     command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
     if target == "all":
-        command += ["-o", f"HostName={host}", "-o", f"HostKeyAlias={host}.local", f"{host}.local"]
+        command += ["-o", f"HostName={hostaddr.fallback(host) or host}",
+                    "-o", f"HostKeyAlias={host}.local", f"{host}.local"]
     else:
+        if host.endswith(".local"):
+            command += hostaddr.ssh_options(host.removesuffix(".local"))
         command.append(host)
     return command + ["sh", "-s"]
 
