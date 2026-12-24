@@ -288,7 +288,7 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertEqual(executor["environment"]["BETTER_AUTH_URL"],
                          "https://executor.example.com")
         self.assertEqual(executor["image"],
-                         "ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.105")
+                         "ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.106")
         self.assertEqual(executor["environment"]["EXECUTOR_APPS_ALLOW_PRIVATE_FETCH"], "true")
         self.assertEqual(executor["environment"]["EXECUTOR_URL_ALLOW_HTTP_ORIGINS"],
                          '["https://gym.example.com","https://ha.example.com"]')
