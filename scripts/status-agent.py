@@ -99,6 +99,8 @@ def extra_disks(entries):
     for disk in entries:
         path = DISKS_DIR / disk["name"]
         row = {"name": disk["name"], "label": disk["label"]}
+        if disk.get("fills"):
+            row["fills"] = True
         try:
             row["mounted"] = path.stat().st_dev != SELFHEAL_DIR.stat().st_dev
         except OSError as error:

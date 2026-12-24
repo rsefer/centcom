@@ -10,8 +10,7 @@ services:
     container_name: timemachine
     environment:
       TIMEMACHINE_PASSWORD: ${TIMEMACHINE_PASSWORD:-}
-      TIMEMACHINE_SHARES: ${TIMEMACHINE_SHARES:-mac1 mac2}
-      TIMEMACHINE_MAX: ${TIMEMACHINE_MAX:-1500G}
+      TIMEMACHINE_SHARES: ${TIMEMACHINE_SHARES:-nas}
     # On every interface, so Macs reach it on the home network and over Tailscale.
     ports:
       - "445:445"

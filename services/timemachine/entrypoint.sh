@@ -1,11 +1,10 @@
 #!/bin/sh
-# Writes smb.conf from the environment and runs smbd, one share per Mac, but only while
+# Writes smb.conf from the environment and runs smbd, one share per name, but only while
 # the external drive is mounted at /disk.
 set -eu
 
 : "${TIMEMACHINE_PASSWORD:?Set TIMEMACHINE_PASSWORD}"
-shares="${TIMEMACHINE_SHARES:-mac1 mac2}"
-max="${TIMEMACHINE_MAX:-1500G}"
+shares="${TIMEMACHINE_SHARES:-nas}"
 disk="${TIMEMACHINE_DISK:-/disk}"
 conf="${TIMEMACHINE_CONF:-/etc/samba/smb.conf}"
 
@@ -50,7 +49,6 @@ for share in $shares; do
    valid users = timemachine
    read only = no
    fruit:time machine = yes
-   fruit:time machine max size = $max
 CONF
 done
 

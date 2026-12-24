@@ -520,7 +520,7 @@ def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False
     if disk_paths is None:
         disk_paths = [*DISK_PATHS, root]
     # An unmounted drive's folder is on the system disk and folds into that row.
-    disk_paths = [*disk_paths, *(Path(disk["path"]) for disk in extra_disks)]
+    disk_paths = [*disk_paths, *(Path(disk["path"]) for disk in extra_disks if not disk.get("fills"))]
     rows += disk_rows(disk_paths, state.get("checks", {}), host)
     rows += mount_rows(extra_disks, host)
     events = read_text(selfheal_path)

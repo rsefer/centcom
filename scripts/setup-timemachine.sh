@@ -88,7 +88,7 @@ announce() {
 		echo '  <service><type>_adisk._tcp</type><port>9</port>'
 		echo '    <txt-record>sys=waMa=0,adVF=0x100</txt-record>'
 		n=0
-		for share in ${shares:-mac1 mac2}; do
+		for share in ${shares:-nas}; do
 			echo "    <txt-record>dk$n=adVN=$share,adVF=0x82</txt-record>"
 			n=$((n + 1))
 		done

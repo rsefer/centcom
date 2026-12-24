@@ -80,7 +80,7 @@ def validate(config):
         if host not in hosts:
             raise ValueError(f"disks.{host}: unknown host")
         for disk in entries:
-            if (set(disk) - {"size"} != {"name", "label", "path"} or not NAME.fullmatch(str(disk["name"]))
+            if (set(disk) - {"size", "fills"} != {"name", "label", "path"} or not NAME.fullmatch(str(disk["name"]))
                     or not str(disk["label"]).strip()
                     or not re.fullmatch(r"(/[A-Za-z0-9_-]+)+", str(disk["path"]))):
                 raise ValueError(f"disks.{host}: each disk needs name, label and an absolute path")

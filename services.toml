@@ -39,6 +39,7 @@ name = "timemachine"
 label = "Time Machine drive"
 path = "/mnt/timemachine"
 size = "4 TB USB drive"
+fills = true  # Time Machine uses all of it, so "nearly full" is normal
 
 # Hosts running Caddy: DNS normally points at `primary`; `standby` is the
 # manual failover target (see docs/resilience.md).

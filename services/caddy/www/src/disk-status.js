@@ -10,7 +10,7 @@ export function diskStatus(disk) {
 	}
 	const free = Number.isFinite(disk.free_bytes) ? `, ${(disk.free_bytes / 1e9).toFixed(1)} GB free` : '';
 	return {
-		state: disk.percent >= DISK_WARN_PERCENT ? 'high' : 'ok',
+		state: disk.percent >= DISK_WARN_PERCENT && !disk.fills ? 'high' : 'ok',
 		detail: `${Math.round(disk.percent)}% used${free}`,
 	};
 }

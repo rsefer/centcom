@@ -56,6 +56,14 @@ class ExtraDiskTests(unittest.TestCase):
         self.assertEqual(row["label"], "Backup drive not mounted")
         self.assertFalse(watch.mount_rows([DISK], "westcom", mounted=lambda path: True)[0]["active"])
 
+    def test_a_drive_that_fills_is_not_checked_for_space(self):
+        seen = []
+        with patch.object(watch, "disk_rows", lambda paths, *rest: seen.extend(paths) or []), \
+                tempfile.TemporaryDirectory() as temp:
+            watch.local_rows({"BACKUP_ROOT": temp}, {}, 0, "westcom", selfheal_path=Path(temp) / "none",
+                             disk_paths=[], extra_disks=[{**DISK, "fills": True}])
+        self.assertEqual(seen, [])
+
 
 class BeszelAndMoveTests(unittest.TestCase):
     def test_the_agent_gets_the_drive_and_smart_access_only_where_listed(self):
@@ -110,12 +118,12 @@ class ShareTests(unittest.TestCase):
         self.assertFalse((root / "smb.conf").exists())
         self.assertEqual(list((root / "disk").iterdir()), [])
 
-    def test_each_mac_gets_a_capped_time_machine_share(self):
+    def test_each_name_gets_a_time_machine_share(self):
         result, root = self.run_entrypoint(marker=True, TIMEMACHINE_SHARES="one two")
         self.assertEqual(result.returncode, 0, result.stderr)
         conf = (root / "smb.conf").read_text()
         self.assertEqual(conf.count("fruit:time machine = yes"), 2)
-        self.assertEqual(conf.count("fruit:time machine max size = 1500G"), 2)
+        self.assertNotIn("max size", conf)
         self.assertTrue((root / "disk" / "two").is_dir())
 
     def test_scripts_parse(self):
