@@ -70,3 +70,14 @@ test('is not ready until both checks answered, and an unavailable application ch
 	assert.deepEqual(problemCount(null, { error: 'HTTP 500' }, [], now), { problems: 1, ready: false });
 	assert.deepEqual(problemCount(status, { error: 'HTTP 500' }, [], now), { problems: 1, ready: true });
 });
+
+test('extra drives show their use, and one that is not mounted is a problem', () => {
+	const data = { ...healthy(), disks: [
+		{ name: 'a', label: 'Drive A', mounted: true, percent: 41.6, free_bytes: 2e12 },
+		{ name: 'b', label: 'Drive B', mounted: false },
+	] };
+	const rows = byKey(hostRows(data, now));
+	assert.equal(rows['disk-a'].value, '42% used');
+	assert.equal(rows['disk-b'].state, 'bad');
+	assert.equal(rows['disk-b'].badge, 'Not mounted');
+});

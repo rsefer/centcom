@@ -1,0 +1,29 @@
+# Time Machine share on an external drive (docs/timemachine.md). Not run by any host yet:
+# add it to a host file once the drive is set up.
+services:
+  timemachine:
+    extends:
+      file: ../common/compose.yaml
+      service: service-defaults
+    build:
+      context: .
+    image: centcom-timemachine:local
+    container_name: timemachine
+    environment:
+      TIMEMACHINE_PASSWORD: ${TIMEMACHINE_PASSWORD:-}
+      TIMEMACHINE_SHARES: ${TIMEMACHINE_SHARES:-mac1 mac2}
+      TIMEMACHINE_MAX: ${TIMEMACHINE_MAX:-1500G}
+    # On every interface, so Macs reach it on the home network and over Tailscale.
+    ports:
+      - "445:445"
+    # rslave: a drive mounted after the container starts still appears inside it.
+    volumes:
+      - /mnt/timemachine:/disk:rslave
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "test -e /disk/.centcom-timemachine && smbcontrol smbd ping >/dev/null"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s

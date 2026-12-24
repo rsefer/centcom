@@ -76,6 +76,14 @@ def validate(config):
             or not isinstance(status.get("container"), str)
             or not re.fullmatch(r"[a-z0-9][a-z0-9-]*:[0-9]+", status["container"])):
         raise ValueError("status needs a port from 1 to 65535 and a lowercase container name:port")
+    for host, entries in config.get("disks", {}).items():
+        if host not in hosts:
+            raise ValueError(f"disks.{host}: unknown host")
+        for disk in entries:
+            if (set(disk) != {"name", "label", "path"} or not NAME.fullmatch(str(disk["name"]))
+                    or not str(disk["label"]).strip()
+                    or not re.fullmatch(r"(/[A-Za-z0-9_-]+)+", str(disk["path"]))):
+                raise ValueError(f"disks.{host}: each disk needs name, label and an absolute path")
     services = config.get("services")
     if not isinstance(services, dict) or not services:
         raise ValueError("services must not be empty")
@@ -277,6 +285,11 @@ def checks(config, kind):
     return rows
 
 
+def disks(config, host):
+    """Extra drives on a host, beyond the system disk, that the status agent reports."""
+    return config.get("disks", {}).get(host, [])
+
+
 def outputs(config):
     """Generated files by path relative to the repository root."""
     files = {}
@@ -297,7 +310,7 @@ def compose_bindings(config, host):
     address = ip_ref(host)
     lines = [HEADER.rstrip(), "services:"]
 
-    def binding(name, directory, ports, override=False, environment=None):
+    def binding(name, directory, ports, override=False, environment=None, volumes=()):
         lines.extend([f"  {name}:", "    extends:",
                       f"      file: ../../{directory}/compose.yaml", f"      service: {name}"])
         if environment:
@@ -305,13 +318,17 @@ def compose_bindings(config, host):
             lines.extend(f"      {key}: {value}" for key, value in environment.items())
         lines.append("    ports:" + (" !override" if override else ""))
         lines.extend(f"      - {json.dumps(port)}" for port in ports)
+        if volumes:
+            lines.append("    volumes:")
+            lines.extend(f"      - {json.dumps(volume)}" for volume in volumes)
 
     if host in config["proxy"].values():
         binding("caddy", "caddy", [f"{address}:80:80", f"{address}:443:443",
                                    f"{address}:443:443/udp"], override=True)
     status_name, status_port = config["status"]["container"].split(":")
     binding(status_name, "status", [f"{address}:{config['status']['port']}:{status_port}"],
-            override=True, environment={"STATUS_HOST": host})
+            override=True, environment={"STATUS_HOST": host},
+            volumes=[f"{disk['path']}:/disks/{disk['name']}:ro,rslave" for disk in disks(config, host)])
     for name, service in config["services"].items():
         if "container" not in service:
             continue

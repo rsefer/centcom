@@ -1,0 +1,98 @@
+"""Extra drives and the Time Machine share (docs/timemachine.md)."""
+import copy
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+registry = load("centcom_services", "services.py")
+agent = load("status_agent", "status-agent.py")
+watch = load("alert_watch", "alert-watch.py")
+DISK = {"name": "backups", "label": "Backup drive", "path": "/mnt/backups"}
+
+
+class ExtraDiskTests(unittest.TestCase):
+    def config(self, **disk):
+        config = copy.deepcopy(registry.load(ROOT / "services.toml"))
+        config["disks"] = {"westcom": [{**DISK, **disk}]}
+        return config
+
+    def test_only_that_hosts_status_agent_mounts_the_drive_read_only(self):
+        config = self.config()
+        registry.validate(config)
+        self.assertIn('"/mnt/backups:/disks/backups:ro,rslave"',
+                      registry.compose_bindings(config, "westcom"))
+        self.assertNotIn("/disks/", registry.compose_bindings(config, "northcom"))
+
+    def test_a_bad_disk_entry_is_refused(self):
+        for disk in ({"path": "relative"}, {"name": "Bad Name"}, {"label": ""}, {"extra": 1}):
+            with self.subTest(disk=disk), self.assertRaises(ValueError):
+                registry.validate(self.config(**disk))
+
+    def test_a_drive_on_the_same_device_as_the_system_disk_is_not_mounted(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(agent, "DISKS_DIR", Path(temp)), \
+                patch.object(agent, "SELFHEAL_DIR", Path(temp)):
+            (Path(temp) / "backups").mkdir()
+            self.assertEqual(agent.extra_disks([DISK]),
+                             [{"name": "backups", "label": "Backup drive", "mounted": False}])
+
+    def test_a_missing_drive_raises_an_alert(self):
+        row, = watch.mount_rows([DISK], "westcom", mounted=lambda path: False)
+        self.assertTrue(row["active"])
+        self.assertEqual(row["label"], "Backup drive not mounted")
+        self.assertFalse(watch.mount_rows([DISK], "westcom", mounted=lambda path: True)[0]["active"])
+
+
+class ShareTests(unittest.TestCase):
+    def run_entrypoint(self, marker, **env):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        (root / "disk").mkdir()
+        if marker:
+            (root / "disk" / ".centcom-timemachine").touch()
+        for name in ("smbd", "smbpasswd", "chown", "sleep"):
+            (root / name).write_text("#!/bin/sh\ncat > /dev/null 2>&1 < /dev/stdin || true\n")
+            (root / name).chmod(0o755)
+        result = subprocess.run(
+            ["sh", str(ROOT / "services/timemachine/entrypoint.sh")], input="", text=True,
+            capture_output=True, env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                                      "TIMEMACHINE_PASSWORD": "test", "TIMEMACHINE_DISK": str(root / "disk"),
+                                      "TIMEMACHINE_CONF": str(root / "smb.conf"), **env})
+        return result, root
+
+    def test_nothing_is_shared_without_the_drive(self):
+        result, root = self.run_entrypoint(marker=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((root / "smb.conf").exists())
+        self.assertEqual(list((root / "disk").iterdir()), [])
+
+    def test_each_mac_gets_a_capped_time_machine_share(self):
+        result, root = self.run_entrypoint(marker=True, TIMEMACHINE_SHARES="one two")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        conf = (root / "smb.conf").read_text()
+        self.assertEqual(conf.count("fruit:time machine = yes"), 2)
+        self.assertEqual(conf.count("fruit:time machine max size = 1500G"), 2)
+        self.assertTrue((root / "disk" / "two").is_dir())
+
+    def test_scripts_parse(self):
+        for script in ("scripts/setup-timemachine.sh", "services/timemachine/entrypoint.sh"):
+            subprocess.run(["sh", "-n", str(ROOT / script)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

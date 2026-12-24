@@ -28,7 +28,7 @@ spec.loader.exec_module(registry)
 START, END = "<!-- diagram:start -->", "<!-- diagram:end -->"
 # Friendlier names for Compose services that services.toml does not describe.
 NAMES = {"status-agent": "Status agent", "beszel-agent": "Beszel agent", "golink": "GoLinks",
-         "dev": "Dev shell"}
+         "dev": "Dev shell", "timemachine": "Time Machine"}
 TITLES = {"beszel": "Beszel hub"}  # a service key whose title needs more context here
 LAST = ("status-agent", "beszel-agent")  # listed after everything else
 MIN_WIDTH = 26

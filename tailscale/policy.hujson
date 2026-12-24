@@ -20,6 +20,7 @@
 //   18091        southcom OpenNutrition, read directly by the other Caddy
 //   18092        dev: SSH into the dev container (westcom), admins only, not Pi to Pi
 //   tag:dev 443  dev's own Rex node (the Rex apps), admins only. It is granted nothing as a source.
+//   445          Time Machine file sharing (westcom), admins only
 //   45876        Beszel agent (hub -> northcom, eastcom, westcom)
 {
 	"tagOwners": {
@@ -70,12 +71,12 @@
 			"dst": ["tag:centcom"],
 			"ip":  ["tcp:80", "tcp:443", "udp:443"],
 		},
-		// Admin only: SSH, plus the app, status and Beszel ports that bypass Caddy, and
-		// the dev container's SSH (18092).
+		// Admin only: SSH, plus the app, status and Beszel ports that bypass Caddy, the
+		// dev container's SSH (18092) and Time Machine file sharing (445).
 		{
 			"src": ["autogroup:admin"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:22", "tcp:18081-18087", "tcp:18090", "tcp:18092"],
+			"ip":  ["tcp:22", "tcp:445", "tcp:18081-18087", "tcp:18090", "tcp:18092"],
 		},
 		// Admin only: the Rex app and CLI reaching dev's Rex node. tag:dev is never a source
 		// below, so a node key stolen from inside the container reaches nothing but DNS and
@@ -157,26 +158,26 @@
 		{
 			// Rob's MacBook (admin)
 			"src":    "100.82.246.100",
-			"accept": ["tag:centcom:22", "tag:centcom:53", "tag:centcom:443", "tag:centcom:18081", "tag:centcom:18092", "tag:dev:443", "ai:443"],
+			"accept": ["tag:centcom:22", "tag:centcom:53", "tag:centcom:443", "tag:centcom:18081", "tag:centcom:18092", "tag:centcom:445", "tag:dev:443", "ai:443"],
 			"deny":   ["tag:centcom:3306", "tag:centcom:45876", "tag:dev:22"],
 		},
 		{
 			// Kathryn's MacBook Air (member, not admin)
 			"src":    "100.64.225.122",
 			"accept": ["tag:centcom:53", "tag:centcom:443"],
-			"deny":   ["tag:centcom:22", "tag:centcom:18081", "tag:centcom:18090", "tag:centcom:18092", "tag:dev:443"],
+			"deny":   ["tag:centcom:445", "tag:centcom:22", "tag:centcom:18081", "tag:centcom:18090", "tag:centcom:18092", "tag:dev:443"],
 		},
 		{
 			// dev's Rex node: the DNS and Caddy grants for tagged devices are all it has.
 			"src":    "tag:dev",
 			"accept": ["tag:centcom:53", "tag:centcom:443"],
-			"deny":   ["tag:centcom:22", "tag:centcom:18081", "tag:centcom:18090", "tag:centcom:18092", "ai:443", "ai:22", "tag:dev:443"],
+			"deny":   ["tag:centcom:445", "tag:centcom:22", "tag:centcom:18081", "tag:centcom:18090", "tag:centcom:18092", "ai:443", "ai:22", "tag:dev:443"],
 		},
 		{
 			"src":    "tag:centcom",
 			// 53 is allowed because autogroup:tagged (DNS grant) includes the Pis.
 			"accept": ["tag:centcom:53", "tag:centcom:18081", "tag:centcom:18085", "tag:centcom:18088", "tag:centcom:45876", "ai:443"],
-			"deny":   ["tag:centcom:22", "tag:centcom:3306", "tag:centcom:18092", "ai:22", "tag:dev:443"],
+			"deny":   ["tag:centcom:445", "tag:centcom:22", "tag:centcom:3306", "tag:centcom:18092", "ai:22", "tag:dev:443"],
 		},
 	],
 }

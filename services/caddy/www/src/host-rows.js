@@ -35,6 +35,13 @@ export function hostRows(data, now = Date.now()) {
 		row('images', 'Images', images, IMAGES, { events: images.lines, ...(behind ? { value: `${behind} behind` } : {}) }),
 		row('selfheal', 'Self-heal', selfheal, SELFHEAL, { events: selfheal.events.slice(-3) }),
 	];
+	for (const disk of data?.disks ?? []) {
+		const usage = diskStatus(disk);
+		rows.push(disk.mounted
+			? row(`disk-${disk.name}`, disk.label, usage, DISK,
+				disk.percent >= 0 ? { value: `${Math.round(disk.percent)}% used` } : {})
+			: { key: `disk-${disk.name}`, label: disk.label, detail: 'Check the drive\'s power and cable', state: 'bad', badge: 'Not mounted' });
+	}
 	for (const [name, result] of Object.entries(data?.dns ?? {})) {
 		rows.push({
 			key: `dns-${name}`,

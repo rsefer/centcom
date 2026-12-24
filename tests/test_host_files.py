@@ -100,7 +100,11 @@ class HostFileTests(unittest.TestCase):
 
     def test_every_defined_service_runs_on_some_host(self):
         run_anywhere = {name for running in self.runs.values() for name in running}
+        # Built and waiting for its drive (docs/timemachine.md).
+        waiting = {"timemachine"}
         for name, (directory, _) in sorted(self.definitions.items()):
+            if name in waiting:
+                continue
             with self.subTest(service=name):
                 self.assertIn(name, run_anywhere,
                               f"services/{directory}/compose.yaml defines {name}, but no "

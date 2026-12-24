@@ -21,6 +21,7 @@ DRILL_MARKER = Path("/state/last-drill.json")
 IMAGES_MARKER = Path("/state/last-images.json")
 SELFHEAL_DIR = Path("/selfheal")
 UPTIME_FILE = Path("/proc/uptime")
+DISKS_DIR = Path("/disks")
 
 
 def backup_status():
@@ -91,6 +92,23 @@ def disk_status(path=None):
     return {"percent": round(percent, 1), "free_bytes": free, "total_bytes": total}
 
 
+def extra_disks(entries):
+    """The host's drives from services.toml [disks]. One that is not mounted shows the
+    system disk's folder instead, so it is told apart by device."""
+    result = []
+    for disk in entries:
+        path = DISKS_DIR / disk["name"]
+        row = {"name": disk["name"], "label": disk["label"]}
+        try:
+            row["mounted"] = path.stat().st_dev != SELFHEAL_DIR.stat().st_dev
+        except OSError as error:
+            row.update(mounted=False, error=str(error))
+        if row["mounted"]:
+            row.update(disk_status(path))
+        result.append(row)
+    return result
+
+
 def selfheal_status():
     result = {"uptime_seconds": None, "events": []}
     try:
@@ -122,12 +140,14 @@ def status():
     domain = os.environ["VPN_DOMAIN"]
     primary = os.environ["DNS_PRIMARY_PROXY"]
     servers = json.loads(os.environ["DNS_RESOLVERS"])
+    host = os.environ["STATUS_HOST"]
     return {
-        "host": os.environ["STATUS_HOST"],
+        "host": host,
         "backup": backup_status(),
         "drill": drill_status(),
         "images": images_status(),
         "disk": disk_status(),
+        "disks": extra_disks(checks.registry.disks(checks.registry.load(), host)),
         "selfheal": selfheal_status(),
         "dns": {
             name: dns_status(server, primary, domain, os.environ.get("DNS_STANDBY_PROXY"))

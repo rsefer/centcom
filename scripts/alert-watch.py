@@ -265,6 +265,17 @@ def disk_rows(paths, tracked, host, usage=shutil.disk_usage):
     return rows
 
 
+def mount_rows(entries, host, mounted=os.path.ismount):
+    """One row per drive in services.toml [disks]: it has to stay mounted."""
+    return [{"key": f"mount:{disk['name']}", "label": f"{disk['label']} not mounted",
+             "active": not mounted(disk["path"]),
+             "detail": (f"{disk['label']} is not mounted at {disk['path']} on {host}. Check its power and "
+                        f"cable, then `sudo mount {disk['path']}`."),
+             "recovered": f"{disk['label']} is mounted again on {host}.",
+             "confirm": PROBE_CONFIRM, "remind": LOCAL_REMIND}
+            for disk in entries]
+
+
 def failover_row(directory, now, first_seen, host):
     """Row for dns-failover.py's heartbeat (state.json is rewritten by every completed run), or None
     when it is not installed on this host."""
@@ -482,7 +493,7 @@ def log(message):
 
 
 def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False,
-               offsite_lister=list_offsite, disk_paths=None):
+               offsite_lister=list_offsite, disk_paths=None, extra_disks=()):
     state.setdefault("first_seen", now)
     root = Path(env.get("BACKUP_ROOT") or Path.home() / "centcom-backups")
     overdue, backup_detail = backup_overdue(read_text(root / ".last-success"), now,
@@ -508,7 +519,10 @@ def local_rows(env, state, now, host, selfheal_path=SELFHEAL_EVENTS, vault=False
                  "confirm": 1, "remind": LOCAL_REMIND})
     if disk_paths is None:
         disk_paths = [*DISK_PATHS, root]
+    # An unmounted drive's folder is on the system disk and folds into that row.
+    disk_paths = [*disk_paths, *(Path(disk["path"]) for disk in extra_disks)]
     rows += disk_rows(disk_paths, state.get("checks", {}), host)
+    rows += mount_rows(extra_disks, host)
     events = read_text(selfheal_path)
     if events is not None:
         attention, detail = selfheal_attention(events.splitlines(), host)
@@ -556,7 +570,8 @@ def run(args, directory):
     # The encrypted Vaultwarden backup only exists once a recipient key is configured.
     vault = bool(config and env.get("VAULTWARDEN_AGE_RECIPIENT") and host in {
         p["host"] for p in config["services"].get("vaultwarden", {}).get("placement", [])})
-    rows = local_rows(env, state, now, host, vault=vault)
+    rows = local_rows(env, state, now, host, vault=vault,
+                      extra_disks=registry.disks(config, host) if config else ())
     if config:
         try:
             probe = probe_host_name(config, env)
