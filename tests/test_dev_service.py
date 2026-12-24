@@ -119,6 +119,7 @@ class DevIsolationTests(unittest.TestCase):
         self.assertIn("CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-latest}", COMPOSE)
         self.assertIn("REX_RELEASE: ${DEV_REX_RELEASE:-latest}", COMPOSE)
         self.assertIn("T3_VERSION: ${DEV_T3_VERSION:-latest}", COMPOSE)
+        self.assertIn("OPENCLAW_VERSION: ${DEV_OPENCLAW_VERSION:-latest}", COMPOSE)
         self.assertIn("image: centcom-dev:local", COMPOSE)
         self.assertNotRegex(DOCKERFILE, r"sha256:?\s*=?\s*[0-9a-f]{64}")
 
@@ -151,6 +152,19 @@ class DevIsolationTests(unittest.TestCase):
         self.assertRegex(entrypoint, r't3 serve [^\n]* > /dev/null &')
         install = code(ROOT / "services/dev/install-t3.sh")
         self.assertLess(install.index("sha256sum -c"), install.index("tar -xzf"))
+
+    def test_openclaw_is_opt_in_authenticated_and_only_on_the_tailscale_ip(self):
+        for path in ROOT.glob("docker-compose.*.yml"):
+            service = dev_service(path.read_text())
+            if service:
+                ports = re.findall(r'^\s+- "([^"]+:18789)"', service, re.M)
+                self.assertEqual(len(ports), 1, service)
+                self.assertRegex(ports[0], r"^\$\{TAILSCALE_IP_[A-Z]+:\?[^}]+\}:18094:18789$")
+        entrypoint = code(ROOT / "services/dev/entrypoint.sh")
+        self.assertIn('if [ -n "${DEV_OPENCLAW_URL:-}" ]; then', entrypoint)
+        self.assertIn('{path: "gateway.auth.mode", value: "token"}', entrypoint)
+        self.assertNotIn('"*"', entrypoint)  # no wildcard origin
+        self.assertIn("DEV_OPENCLAW_URL: ${DEV_OPENCLAW_URL:-}", COMPOSE)
 
     def test_rex_runs_beside_sshd_without_being_able_to_take_it_down(self):
         entrypoint = code(ROOT / "services/dev/entrypoint.sh")
