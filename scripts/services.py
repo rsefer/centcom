@@ -29,7 +29,8 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 CHECKS = ("deploy", "failover")
 GROUPS = ("tools", "home", "system")
 SERVICE_KEYS = {"title", "icon", "dashboard", "path", "container", "placement",
-                "tailnet", "checks", "optional", "proxy_path", "compose", "monitor", "backup"}
+                "tailnet", "checks", "optional", "proxy_path", "compose", "monitor", "backup",
+                "forwarded_headers"}
 BACKUP_KEYS = {"services", "stop", "volumes"}
 VOLUME_KEYS = {"name", "exclude", "expect_files", "expect_rows"}
 VOLUME_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -109,6 +110,8 @@ def validate(config):
                 or not re.fullmatch(r"/[a-zA-Z0-9/_.-]*", service["proxy_path"])):
             raise ValueError(f"{name}: proxy_path must be an exact URL path using letters, "
                              "digits, slashes, underscores, dots or hyphens")
+        if not isinstance(service.get("forwarded_headers", True), bool):
+            raise ValueError(f"{name}: forwarded_headers must be true or false")
         if "container" in service:
             if (not isinstance(service["container"], str)
                     or not re.fullmatch(r"[a-z0-9][a-z0-9-]*:[0-9]+", service["container"])):
@@ -398,6 +401,10 @@ def pihole_sync_env(config):
             + "REPLICAS=" + ",".join(addresses) + "\n")
 
 
+# What Caddy adds to a proxied request to describe the client.
+FORWARDED_HEADERS = ("X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "Via")
+
+
 def caddy_routes(config):
     """Dashboard and service routes, shared by every proxy."""
     lines = [HEADER.rstrip(), "", "# Dashboard static server",
@@ -414,6 +421,8 @@ def caddy_routes(config):
     for name, service in config["services"].items():
         proxy = (f"import ts_upstream {service['tailnet']}" if "tailnet" in service
                  else "reverse_proxy {$%s_UPSTREAM}" % env_name(name))
+        if not service.get("forwarded_headers", True):
+            proxy += " {" + "".join(f"\n    header_up -{header}" for header in FORWARDED_HEADERS) + "\n  }"
         lines.extend(["", "%s.{$VPN_DOMAIN} {" % name, "  import access_log"])
         if "proxy_path" in service:
             lines.extend([f"  handle {service['proxy_path']} {{", f"    {proxy}", "  }",
