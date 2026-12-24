@@ -1,6 +1,6 @@
 # The official OpenClaw image plus Claude Code, which OpenClaw runs to use a Claude
 # subscription login. Both are pinned; change them here to upgrade.
-FROM ghcr.io/openclaw/openclaw:2026.12.19
+FROM ghcr.io/openclaw/openclaw:2026.12.20
 
 USER root
 RUN npm install -g --allow-scripts=@anthropic-ai/claude-code "@anthropic-ai/claude-code@2.1.358" \
