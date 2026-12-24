@@ -17,6 +17,18 @@ spec.loader.exec_module(agent)
 
 
 class StatusAgentTests(unittest.TestCase):
+    def test_ssh_status_wants_a_banner(self):
+        entries = [{"name": "dev", "label": "Dev", "port": 18092}]
+        for banner, expected in ((b"SSH-2.0-OpenSSH\r\n", True), (b"HTTP/1.1 400\r\n", False)):
+            connection = mock.MagicMock()
+            connection.__enter__.return_value.makefile.return_value.readline.return_value = banner
+            with mock.patch.object(agent.checks.registry.socket, "create_connection", return_value=connection):
+                self.assertEqual(agent.ssh_status(entries, "100.0.0.4")[0]["ok"], expected)
+        with mock.patch.object(agent.checks.registry.socket, "create_connection",
+                               side_effect=ConnectionRefusedError("refused")):
+            self.assertEqual(agent.ssh_status(entries, "100.0.0.4"),
+                             [{"name": "dev", "label": "Dev", "ok": False, "error": "refused"}])
+
     def test_backup_marker_reports_only_the_latest_success(self):
         with tempfile.TemporaryDirectory() as temp:
             marker = Path(temp) / "last-backup.json"

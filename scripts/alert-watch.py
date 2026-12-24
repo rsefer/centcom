@@ -20,6 +20,8 @@ Every host checks itself:
   85% or more (df's measure). A full disk stops Docker, the databases and the
   backup itself, and the host's own email may not get out by then. Paths on the same
   filesystem are one alert. It clears below 80%.
+* SSH server down: each services.toml [ssh] entry on the host (dev) must send an
+  SSH banner; the tailnet policy keeps other hosts off that port.
 * restore drill overdue: $BACKUP_ROOT/.last-drill (written by scripts/restore-drill.py,
   monthly from cron) records no passing drill in the last 45 days. A failing
   drill also emails at once from the drill itself.
@@ -275,6 +277,20 @@ def mount_rows(entries, host, mounted=os.path.ismount):
              "recovered": f"{disk['label']} is mounted again on {host}.",
              "confirm": PROBE_CONFIRM, "remind": LOCAL_REMIND}
             for disk in entries]
+
+
+def ssh_rows(config, values, host, probe=registry.ssh_error):
+    """One row per SSH server in services.toml [ssh] on this host."""
+    ip = registry.host_ip(config, values, host)
+    rows = []
+    for entry in registry.ssh_checks(config, host) if ip else []:
+        error = probe(ip, entry["port"])
+        rows.append({"key": f"ssh:{entry['name']}", "label": f"{entry['name']} down", "active": error is not None,
+                     "detail": (f"{entry['name']} is not answering SSH at {ip}:{entry['port']} on {host}: {error}. "
+                                f"Look at `docker compose ps` and `docker compose logs {entry['name']}`."),
+                     "recovered": f"{entry['name']} is answering SSH again.",
+                     "confirm": PROBE_CONFIRM, "remind": PROBE_REMIND})
+    return rows
 
 
 def failover_row(directory, now, first_seen, host):
@@ -606,6 +622,7 @@ def run(args, directory):
                       extra_disks=registry.disks(config, host) if config else ())
     if config:
         try:
+            rows += ssh_rows(config, env, host)
             probe = probe_host_name(config, env)
             if probe == host:
                 rows += probe_checks(config, env, host)

@@ -331,6 +331,18 @@ class Probes(unittest.TestCase):
         self.assertEqual(rows["app:rss"]["confirm"], 3)
 
 
+class SshRows(unittest.TestCase):
+    CONFIG = {"ssh": {"westcom": [{"name": "dev", "label": "Dev", "port": 18092}]}}
+
+    def test_only_the_host_running_it_probes_and_a_failure_is_reported(self):
+        values = {"TAILSCALE_IP_WESTCOM": "100.0.0.4"}
+        up, = watch.ssh_rows(self.CONFIG, values, "westcom", probe=lambda *args: None)
+        down, = watch.ssh_rows(self.CONFIG, values, "westcom", probe=lambda *args: "timed out")
+        self.assertEqual((up["active"], down["active"], down["confirm"]), (False, True, watch.PROBE_CONFIRM))
+        self.assertIn("100.0.0.4:18092", down["detail"])
+        self.assertEqual(watch.ssh_rows(self.CONFIG, values, "southcom"), [])
+
+
 class RootDisk(unittest.TestCase):
     CONFIG = {"root_disk": {"southcom": "sd"}, "status": {"port": 18086}}
 

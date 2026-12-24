@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import sys
 import tomllib
 
@@ -85,6 +86,14 @@ def validate(config):
                     or not str(disk["label"]).strip()
                     or not re.fullmatch(r"(/[A-Za-z0-9_-]+)+", str(disk["path"]))):
                 raise ValueError(f"disks.{host}: each disk needs name, label and an absolute path")
+    for host, entries in config.get("ssh", {}).items():
+        if host not in hosts:
+            raise ValueError(f"ssh.{host}: unknown host")
+        for entry in entries:
+            if (set(entry) != {"name", "label", "port"} or not NAME.fullmatch(str(entry["name"]))
+                    or not str(entry["label"]).strip()
+                    or type(entry["port"]) is not int or not 1 <= entry["port"] <= 65535):
+                raise ValueError(f"ssh.{host}: each entry needs name, label and port")
     for host, prefix in config.get("root_disk", {}).items():
         if host not in hosts or prefix not in ("sd", "mmcblk", "nvme"):
             raise ValueError(f"root_disk.{host}: use sd, mmcblk or nvme for a known host")
@@ -312,6 +321,21 @@ def agent_binding(config, host, lines):
             for disk in disks(config, host))
 
 
+def ssh_checks(config, host):
+    """SSH servers on a host that its status agent and alert-watch.py probe."""
+    return config.get("ssh", {}).get(host, [])
+
+
+def ssh_error(address, port, timeout=5):
+    """None when an SSH server answers at address:port, else what went wrong."""
+    try:
+        with socket.create_connection((address, port), timeout=timeout) as connection:
+            banner = connection.makefile("rb").readline(256)
+    except OSError as error:
+        return str(error)
+    return None if banner.startswith(b"SSH-") else "No SSH banner"
+
+
 def disks(config, host):
     """Extra drives on a host, beyond the system disk, that the status agent reports."""
     return config.get("disks", {}).get(host, [])
@@ -353,8 +377,11 @@ def compose_bindings(config, host):
         binding("caddy", "caddy", [f"{address}:80:80", f"{address}:443:443",
                                    f"{address}:443:443/udp"], override=True)
     status_name, status_port = config["status"]["container"].split(":")
+    environment = {"STATUS_HOST": host}
+    if ssh_checks(config, host):
+        environment["STATUS_ADDRESS"] = address
     binding(status_name, "status", [f"{address}:{config['status']['port']}:{status_port}"],
-            override=True, environment={"STATUS_HOST": host},
+            override=True, environment=environment,
             volumes=[f"{disk['path']}:/disks/{disk['name']}:ro,rslave" for disk in disks(config, host)])
     agent_binding(config, host, lines)
     for name, service in config["services"].items():

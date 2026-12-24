@@ -81,3 +81,12 @@ test('extra drives show their use, and one that is not mounted is a problem', ()
 	assert.equal(rows['disk-b'].state, 'bad');
 	assert.equal(rows['disk-b'].badge, 'Not mounted');
 });
+
+test('an SSH server has a row, and one that is down is a problem', () => {
+	const data = { ...healthy(), ssh: [{ name: 'dev', label: 'Dev', ok: true }] };
+	assert.equal(byKey(hostRows(data, now))['ssh-dev'].state, 'ok');
+	data.ssh = [{ name: 'dev', label: 'Dev', ok: false, error: 'timed out' }];
+	const dev = byKey(hostRows(data, now))['ssh-dev'];
+	assert.deepEqual([dev.state, dev.badge, dev.detail], ['bad', 'Down', 'timed out']);
+	assert.equal(problemCount({ hosts: [{ host: 'a', data }] }, { applications: {} }, [], now).problems, 1);
+});
