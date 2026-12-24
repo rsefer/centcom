@@ -11,8 +11,8 @@ services:
       file: ../common/compose.yaml
       service: networked-service
     build:
-      context: https://github.com/doop-design/doop.git#${DOOP_REF:-v0.19.0}
-    image: centcom-doop:${DOOP_REF:-v0.19.0}
+      context: https://github.com/doop-design/doop.git#${DOOP_REF:-v0.20.0}
+    image: centcom-doop:${DOOP_REF:-v0.20.0}
     container_name: doop
     networks:
       - caddy_net

@@ -9,7 +9,7 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: ghcr.io/usefulsoftwareco/executor-selfhost:${EXECUTOR_VERSION:-2.0.0-beta.94}
+    image: ghcr.io/usefulsoftwareco/executor-selfhost:${EXECUTOR_VERSION:-2.0.0-beta.105}
     container_name: executor
     init: true
     environment:
