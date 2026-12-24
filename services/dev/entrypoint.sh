@@ -1,6 +1,7 @@
 #!/bin/bash
 # Prepares the dev user's home (a volume), then runs sshd, the Rex server, the T3 Code server
-# and, when DEV_OPENCLAW_URL is set, the OpenClaw gateway.
+# and, when DEV_OPENCLAW_URL is set, the OpenClaw gateway, and, when DEV_PM_STANDBY is set,
+# the pm standby agent.
 # Everything derived from .env is rewritten on each start, so .env stays the source
 # of truth; everything the user creates (clones, Claude login, shell history, Rex's saved
 # sessions) is kept.
@@ -123,6 +124,32 @@ if [ -n "${DEV_OPENCLAW_URL:-}" ]; then
 	openclaw_supervisor=$!
 fi
 
+# The pm standby agent, off unless DEV_PM_STANDBY is set. It does AI work for pm while the
+# Mac is offline. `pm agent install` needs systemd, which this container lacks, so it is run
+# here. pm itself is not in the image: it is built and signed in from inside dev, and both
+# stay in the volume (docs/dev.md). Until then this only waits.
+pm_supervisor=""
+if [ -n "${DEV_PM_STANDBY:-}" ]; then
+	(
+		umask 077
+		child=""
+		trap 'kill "$child" 2>/dev/null; wait; exit 0' TERM
+		while :; do
+			if [ -x "$home/.cargo/bin/pm" ]; then
+				mkdir -p "$home/.pm"
+				"$home/.cargo/bin/pm" agent --standby >> "$home/.pm/agent.log" 2>&1 &
+				child=$!
+				wait "$child" || true
+				echo "pm standby agent exited; restarting in 30s" >&2
+			fi
+			sleep 30 &
+			child=$!
+			wait "$child"
+		done
+	) &
+	pm_supervisor=$!
+fi
+
 /usr/sbin/sshd -D -e -f /etc/dev/sshd_config &
 sshd_pid=$!
 
@@ -131,7 +158,7 @@ sshd_pid=$!
 stop() {
 	trap '' TERM INT
 	# shellcheck disable=SC2086
-	kill "$rex_supervisor" "$t3_supervisor" $openclaw_supervisor 2>/dev/null || true
+	kill "$rex_supervisor" "$t3_supervisor" $openclaw_supervisor $pm_supervisor 2>/dev/null || true
 	rex server stop > /dev/null 2>&1 || true
 	kill "$sshd_pid" 2>/dev/null || true
 	wait
@@ -142,5 +169,5 @@ trap stop TERM INT
 wait "$sshd_pid"
 status=$?
 # shellcheck disable=SC2086
-kill "$rex_supervisor" "$t3_supervisor" $openclaw_supervisor 2>/dev/null || true
+kill "$rex_supervisor" "$t3_supervisor" $openclaw_supervisor $pm_supervisor 2>/dev/null || true
 exit "$status"

@@ -166,6 +166,13 @@ class DevIsolationTests(unittest.TestCase):
         self.assertNotIn('"*"', entrypoint)  # no wildcard origin
         self.assertIn("DEV_OPENCLAW_URL: ${DEV_OPENCLAW_URL:-}", COMPOSE)
 
+    def test_the_pm_standby_is_opt_in_and_stops_with_the_container(self):
+        entrypoint = code(ROOT / "services/dev/entrypoint.sh")
+        self.assertIn('if [ -n "${DEV_PM_STANDBY:-}" ]; then', entrypoint)
+        self.assertIn("agent --standby", entrypoint)
+        self.assertEqual(entrypoint.count("$openclaw_supervisor $pm_supervisor"), 2)
+        self.assertIn("DEV_PM_STANDBY: ${DEV_PM_STANDBY:-}", COMPOSE)
+
     def test_rex_runs_beside_sshd_without_being_able_to_take_it_down(self):
         entrypoint = code(ROOT / "services/dev/entrypoint.sh")
         self.assertIn("rex server run", entrypoint)
