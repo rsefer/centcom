@@ -8,7 +8,7 @@ import { selfHealStatus } from './selfheal-status.js';
 // `badge` is the short word for the state; `value`, when set, is shown in the badge instead.
 const BACKUP = { current: ['ok', 'Current'], overdue: ['bad', 'Overdue'], unknown: ['unknown', 'Unknown'] };
 const DRILL = { current: ['ok', 'Passing'], overdue: ['bad', 'Overdue'], failed: ['bad', 'Failed'], unknown: ['unknown', 'Unknown'] };
-const IMAGES = { current: ['ok', 'Up to date'], behind: ['warn', 'Behind'], stale: ['warn', 'Not checked'], unknown: ['unknown', 'Unknown'] };
+const IMAGES = { current: ['ok', 'Up to date'], behind: ['warn', 'Behind'], stale: ['warn', 'Not checked'], partial: ['warn', 'Partly checked'], unknown: ['unknown', 'Unknown'] };
 const DISK = { ok: ['ok', 'OK'], high: ['bad', 'Nearly full'], unknown: ['unknown', 'Unknown'] };
 const SELFHEAL = {
 	ok: ['ok', 'Stable'],
@@ -63,16 +63,20 @@ export function hostRows(data, now = Date.now()) {
 	return rows;
 }
 
-// Counts what is wrong across the page. `ready` is false until both checks have answered once.
+// Counts what is wrong, and what could not be told, across the page. `ready` is false until both checks have answered once.
 export function problemCount(status, applicationStatus, services, now = Date.now()) {
 	let problems = 0;
+	let unknown = 0;
 	for (const { error, data } of status?.hosts ?? []) {
-		problems += error ? 1 : hostRows(data, now).filter(({ state }) => state === 'bad').length;
+		const rows = error ? [] : hostRows(data, now);
+		problems += error ? 1 : rows.filter(({ state }) => state === 'bad').length;
+		unknown += rows.filter(({ state }) => state === 'unknown').length;
 	}
 	if (applicationStatus?.error) {
 		problems += 1;
 	} else if (applicationStatus) {
 		problems += services.filter((service) => applicationStatus.applications[service]?.ok === false).length;
+		unknown += services.filter((service) => !applicationStatus.applications[service]).length;
 	}
-	return { problems, ready: Boolean(status && applicationStatus) };
+	return { problems, unknown, ready: Boolean(status && applicationStatus) };
 }

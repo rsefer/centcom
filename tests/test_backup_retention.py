@@ -56,7 +56,7 @@ class BackupRetentionTests(unittest.TestCase):
             self.assertIn("failed parts:", marker)
             return result
 
-    def run_replicating_backup(self, encrypt_exit):
+    def run_replicating_backup(self, encrypt_exit, s3_exit=0, replica=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             script_dir = root / "scripts"
@@ -73,11 +73,16 @@ class BackupRetentionTests(unittest.TestCase):
                 'case "$*" in\n'
                 '  "compose config --services") echo vaultwarden ;;\n'
                 f'  *age1test*) exit {encrypt_exit} ;;\n'
+                f'  *"s3 sync"*) exit {s3_exit} ;;\n'
                 "esac\n"
                 "exit 0\n")
             docker.chmod(0o755)
+            ssh = bin_dir / "ssh"
+            ssh.write_text('#!/bin/sh\ncat >/dev/null\nprintf "ssh %s\\n" "$*" >> "$DOCKER_LOG"\n')
+            ssh.chmod(0o755)
             env = dict(os.environ, HOME=temp, BACKUP_ROOT=str(root / "backups"), DOCKER_LOG=str(log),
                        BACKUP_S3_BUCKET="bkt", BACKUP_AGE_RECIPIENT="age1test",
+                       BACKUP_REPLICA_HOST="replica" if replica else "",
                        PATH=f"{bin_dir}:{os.environ['PATH']}")
             result = subprocess.run(["sh", str(script_dir / "backup.sh")], env=env,
                                     capture_output=True, text=True)
@@ -95,6 +100,15 @@ class BackupRetentionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("amazon/aws-cli", calls)
         self.assertIn("nothing was sent", result.stderr)
+
+    def test_the_replica_is_pruned_only_when_nothing_failed(self):
+        result, calls = self.run_replicating_backup(0, replica=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('find "$d"', calls)
+        result, calls = self.run_replicating_backup(0, s3_exit=1, replica=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(".incoming", calls)
+        self.assertNotIn('find "$d"', calls)
 
     def test_missing_volume_fails_the_run_and_marks_the_backup_incomplete(self):
         result = self.run_incomplete_backup(

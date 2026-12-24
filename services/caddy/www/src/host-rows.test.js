@@ -53,7 +53,7 @@ test('images that are behind are a warning and never counted as a problem', () =
 	const images = byKey(hostRows(data, now)).images;
 	assert.equal(images.state, 'warn');
 	assert.deepEqual(images.events, data.images.behind);
-	assert.deepEqual(problemCount({ hosts: [{ host: 'a', data }] }, { applications: {} }, [], now), { problems: 0, ready: true });
+	assert.deepEqual(problemCount({ hosts: [{ host: 'a', data }] }, { applications: {} }, [], now), { problems: 0, unknown: 0, ready: true });
 });
 
 test('counts bad rows, unreachable hosts and failing applications', () => {
@@ -61,14 +61,20 @@ test('counts bad rows, unreachable hosts and failing applications', () => {
 	bad.disk.percent = 95;
 	const status = { hosts: [{ host: 'a', data: healthy() }, { host: 'b', data: bad }, { host: 'c', error: 'timeout' }] };
 	const applications = { applications: { rss: { ok: true }, go: { ok: false }, ha: undefined } };
-	assert.deepEqual(problemCount(status, applications, ['rss', 'go', 'ha'], now), { problems: 3, ready: true });
+	assert.deepEqual(problemCount(status, applications, ['rss', 'go', 'ha'], now), { problems: 3, unknown: 1, ready: true });
+});
+
+test('counts checks and applications that could not be told', () => {
+	const data = { ...healthy(), drill: undefined };
+	const result = problemCount({ hosts: [{ host: 'a', data }] }, { applications: {} }, ['rss'], now);
+	assert.deepEqual(result, { problems: 0, unknown: 2, ready: true });
 });
 
 test('is not ready until both checks answered, and an unavailable application check is one problem', () => {
 	const status = { hosts: [{ host: 'a', data: healthy() }] };
-	assert.deepEqual(problemCount(status, null, [], now), { problems: 0, ready: false });
-	assert.deepEqual(problemCount(null, { error: 'HTTP 500' }, [], now), { problems: 1, ready: false });
-	assert.deepEqual(problemCount(status, { error: 'HTTP 500' }, [], now), { problems: 1, ready: true });
+	assert.deepEqual(problemCount(status, null, [], now), { problems: 0, unknown: 0, ready: false });
+	assert.deepEqual(problemCount(null, { error: 'HTTP 500' }, [], now), { problems: 1, unknown: 0, ready: false });
+	assert.deepEqual(problemCount(status, { error: 'HTTP 500' }, [], now), { problems: 1, unknown: 0, ready: true });
 });
 
 test('extra drives show their use, and one that is not mounted is a problem', () => {

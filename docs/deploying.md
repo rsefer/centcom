@@ -149,6 +149,7 @@ as deploy, checking every host before changing any. It then runs
 - `make rollback HOST=southcom.local` rolls back one SSH host.
 - `make rollback TO=<commit>` rolls all hosts to a specific commit. It must be
   an ancestor of what each host is running. Use `git log` locally to pick one.
+  Hosts already at that commit are skipped.
 - It refuses when a host's tree is dirty, a host is unreachable, the target is
   the current commit, or no previous deploy is recorded (hosts that have not
   deployed since this feature was added).

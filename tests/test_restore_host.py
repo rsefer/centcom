@@ -71,7 +71,7 @@ class Coverage(unittest.TestCase):
         # The registry's archives come from the same table backup.sh reads; the hand-written ones must be listed.
         restored = {archive for item in host.BESPOKE for archive in item["archives"]}
         written -= set(host.registry.backup_volumes(host.registry.load()))
-        self.assertEqual(sorted(written - restored), [], "add the archive to BESPOKE in scripts/restore-host.py")
+        self.assertEqual(sorted(written - restored), [], "add the archive to BESPOKE in scripts/restore-drill.py")
         self.assertEqual(sorted(restored - written), [], "restore-host.py restores an archive backup.sh never writes")
 
 

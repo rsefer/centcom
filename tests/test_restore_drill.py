@@ -159,6 +159,22 @@ class CheckBackup(unittest.TestCase):
         self.assertEqual(results, [])
         self.assertEqual(len(extra), 1)
 
+    def test_an_incomplete_backup_is_reported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "a.tar.gz").write_bytes(b"x")
+            (Path(temp) / "INCOMPLETE").write_text("failed parts: vaultwarden_data\n")
+            with mock.patch.object(drill, "docker", return_value=completed(stdout=json.dumps(report()))):
+                extra = drill.check_backup(temp)[1]
+        self.assertEqual(extra, ["INCOMPLETE: failed parts: vaultwarden_data"])
+
+    def test_archives_this_host_should_have_are_required(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "caddy_data.tar.gz").write_bytes(b"x")
+            with mock.patch.object(drill, "docker", return_value=completed(stdout="caddy\nvaultwarden\n")):
+                self.assertEqual(drill.missing_archives(temp), ["missing archive vaultwarden_data.tar.gz"])
+            with mock.patch.object(drill, "docker", return_value=completed(1, stderr="no compose")):
+                self.assertIn("could not list", drill.missing_archives(temp)[0])
+
     def test_a_failing_or_garbled_checker_is_a_failure_not_a_crash(self):
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "a.tar.gz").write_bytes(b"x")
@@ -195,6 +211,7 @@ class Main(unittest.TestCase):
         with mock.patch.dict(os.environ, {"BACKUP_ROOT": str(root), "BACKUP_S3_BUCKET": env.get("BACKUP_S3_BUCKET", "")}), \
              mock.patch.object(drill, "check_backup", side_effect=checks), \
              mock.patch.object(drill, "publish_status") as publish, \
+             mock.patch.object(drill, "missing_archives", return_value=[]), \
              mock.patch.object(drill.socket, "gethostname", return_value="southcom.local"):
             alerts = mock.Mock()
             alerts.settings.return_value = env

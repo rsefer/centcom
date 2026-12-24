@@ -59,6 +59,20 @@ EXPECT = {
 }
 
 
+# Services whose backup code is hand-written in scripts/backup.sh. `gate` is the Compose service
+# a host must run for the backup to exist; `services` are stopped around the restore.
+BESPOKE = [
+    {"name": "pihole", "gate": "pihole", "services": ["pihole"], "archives": ["pihole_data", "pihole_dnsmasq"]},
+    {"name": "beszel", "gate": "beszel", "services": ["beszel"], "archives": ["beszel_data"]},
+    {"name": "beszel-agent", "gate": "beszel-agent", "services": ["beszel-agent"],
+     "archives": ["beszel_agent_data"]},
+    {"name": "caddy", "gate": "caddy", "services": ["caddy"], "archives": ["caddy_data"]},
+    {"name": "freshrss", "gate": "rss", "services": ["rss"],
+     "archives": ["freshrss_data", "freshrss_extensions"]},
+    {"name": "golink", "gate": "golink", "services": ["golink"], "archives": ["golink_data"]},
+]
+
+
 spec = importlib.util.spec_from_file_location("centcom_services", SCRIPTS / "services.py")
 services = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(services)
@@ -187,7 +201,29 @@ def check_backup(directory):
     extra = []
     if not results:
         extra.append("no .tar.gz archives in the backup")
+    marker = directory / "INCOMPLETE"
+    if marker.is_file():
+        extra.append(f"INCOMPLETE: {marker.read_text().strip()}")
     return results, extra
+
+
+def components(config, running):
+    """Everything restorable on a host running the Compose services `running`, in restore order."""
+    found = [{"name": name, "gate": service["backup"]["services"][0],
+              "services": list(service["backup"]["services"]),
+              "archives": [volume["name"] for volume in service["backup"]["volumes"]]}
+             for name, service in config["services"].items() if "backup" in service]
+    return [item for item in found + BESPOKE if item["gate"] in running]
+
+
+def missing_archives(directory):
+    """Problems for archives this host should have backed up and `directory` does not hold."""
+    done = docker("compose", "--project-directory", str(ROOT), "config", "--services", timeout=120)
+    if done.returncode:
+        return [f"could not list this host's services: {done.stderr.strip()[-300:]}"]
+    return [f"missing archive {name}.tar.gz"
+            for item in components(services.load(), set(done.stdout.split()))
+            for name in item["archives"] if not (Path(directory) / f"{name}.tar.gz").is_file()]
 
 
 def check_vaultwarden_age(root):
@@ -319,6 +355,8 @@ def main(argv):
             directory = scratch_dir
         print(f"Restore drill on {host}: {source} backup {label}")
         results, extra = check_backup(directory)
+        if not args.backup:  # --backup may point at another host's
+            extra += missing_archives(directory)
         extra += check_vaultwarden_age(root)
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         failures.append(str(error))

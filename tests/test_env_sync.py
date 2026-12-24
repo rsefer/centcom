@@ -35,6 +35,14 @@ class SyncTests(Hosts, FakeOp):
         writer = envlib.OnePassword()
         self.assertNotIn("OP_SERVICE_ACCOUNT_TOKEN", writer.environ)
 
+    def test_warns_when_the_token_sees_no_environment_for_a_host(self):
+        self.set_environment("CENTCOM", {"K": "v"})
+        self.set_environment("CENTCOM northcom", {})
+        os.environ["OP_SERVICE_ACCOUNT_TOKEN"] = "ops_test"
+        err = self.sync("--host", "northcom,southcom")[2]
+        self.assertIn("southcom: the service account token sees no 'CENTCOM southcom'", err)
+        self.assertNotIn("northcom:", err)
+
     def test_a_missing_token_falls_back_to_the_desktop_app(self):
         self.set_environment("CENTCOM", {"K": "v"})
         self.assertEqual(self.sync("--host", "southcom")[0], 0)

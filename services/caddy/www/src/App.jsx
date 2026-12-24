@@ -235,15 +235,15 @@ function Checked({ at, pending }) {
 }
 
 function OperationalStatus({ status, applicationStatus }) {
-	const { problems, ready } = problemCount(status, applicationStatus, STATUS_SERVICES);
+	const { problems, unknown, ready } = problemCount(status, applicationStatus, STATUS_SERVICES);
 	const applications = SERVICES.filter(({ service }) => service);
 	return (
 		<Box>
 			<Flex justify="between" align="center" wrap="wrap" gap="2" mb="3">
 				<Flex align="center" gap="3" wrap="wrap">
 					<Heading as="h2" size="5">Live status</Heading>
-					<Badge color={!ready && problems === 0 ? 'gray' : problems ? 'red' : 'green'} size="2">
-						{!ready && problems === 0 ? 'Checking' : problems ? `${problems} ${problems === 1 ? 'problem' : 'problems'}` : 'All normal'}
+					<Badge color={problems ? 'red' : !ready || unknown ? 'gray' : 'green'} size="2">
+						{!ready && problems === 0 ? 'Checking' : problems ? `${problems} ${problems === 1 ? 'problem' : 'problems'}` : unknown ? `${unknown} unknown` : 'All normal'}
 					</Badge>
 					<Checked at={status?.checkedAt} pending="Checking hosts..." />
 				</Flex>

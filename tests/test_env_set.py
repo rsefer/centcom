@@ -219,6 +219,14 @@ class OnePasswordTests(Hosts, FakeOp):
         self.assertIn("K=mine", self.env("southcom"))
         self.assertNotIn("K=", self.env("northcom"))
 
+    def test_the_sync_after_a_write_does_not_use_the_token(self):
+        os.environ["OP_SERVICE_ACCOUNT_TOKEN"] = "ops_test"
+        self.set_environment("CENTCOM", {})
+        code, out, _ = self.run_cmd("K", "--host", "southcom", "--value", "v")
+        self.assertEqual(code, 0, out)
+        self.assertEqual({call["token"] for call in self.op_state()["calls"]}, {None})
+        self.assertIn("'CENTCOM southcom' is new", out)
+
     def test_replacing_warns_and_a_host_override_is_called_out(self):
         self.set_environment("CENTCOM", {"K": "old"})
         self.set_environment("CENTCOM northcom", {"K": "pinned"})

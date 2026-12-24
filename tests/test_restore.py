@@ -31,6 +31,12 @@ class RestoreTests(unittest.TestCase):
             "with open(os.environ['DOCKER_LOG'], 'a') as log:\n"
             "    log.write(' '.join(args) + '\\n')\n"
             "root = Path(os.environ['TEST_ROOT'])\n"
+            "if args[0] == 'ps':\n"
+            "    print(os.environ.get('IN_USE', ''))\n"
+            "    sys.exit(0)\n"
+            "if args[0] == 'inspect':\n"
+            "    print('/rss|' + os.environ.get('MOUNTED', ''))\n"
+            "    sys.exit(0)\n"
             "stage = root / 'stage'\n"
             "if args[:2] == ['volume', 'create']:\n"
             "    stage.mkdir()\n"
@@ -53,10 +59,10 @@ class RestoreTests(unittest.TestCase):
                         PATH=f"{self.bin}:{os.environ['PATH']}")
         self.archive = self.root / "opengym_data.tar.gz"
 
-    def restore(self):
+    def restore(self, **env):
         return subprocess.run(
             ["sh", str(RESTORE_SCRIPT), str(self.archive)], input="yes\n",
-            env=self.env, capture_output=True, text=True,
+            env=dict(self.env, **env), capture_output=True, text=True,
         )
 
     def test_valid_archive_replaces_target(self):
@@ -80,6 +86,18 @@ class RestoreTests(unittest.TestCase):
                 self.assertIn("target was not changed", result.stderr)
                 self.assertEqual((self.target / "existing").read_text(), "keep me")
                 self.assertFalse((self.root / "stage").exists())
+
+    def test_refuses_while_a_container_uses_the_target(self):
+        path = str(RESTORE_SCRIPT.parents[1] / "data")
+        for name, env, container in (("opengym_data", {"IN_USE": "opengym-api"}, "opengym-api"),
+                                     ("freshrss_data", {"IN_USE": "x", "MOUNTED": path}, "rss")):
+            with self.subTest(name):
+                self.archive = self.root / f"{name}.tar.gz"
+                self.archive.write_bytes(b"")
+                result = self.restore(**env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"stop these containers first: {container}", result.stderr)
+                self.assertNotIn("volume create", self.docker_log.read_text())
 
     def test_vaultwarden_archive_targets_its_named_volume(self):
         self.archive = self.root / "vaultwarden_data.tar.gz"

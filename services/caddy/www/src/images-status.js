@@ -21,5 +21,9 @@ export function imagesStatus(images, now = Date.now()) {
 	if (now - checked > IMAGES_MAX_AGE_MS) {
 		return { state: 'stale', detail: `Last checked ${date}`, lines: [] };
 	}
+	const unchecked = images.unchecked?.length ?? 0;
+	if (unchecked > 0) {
+		return { state: 'partial', detail: `${unchecked} could not be checked on ${date}`, lines: [] };
+	}
 	return { state: 'current', detail: `${images.checked ?? 0} images checked ${date}`, lines: [] };
 }

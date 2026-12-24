@@ -24,6 +24,12 @@ test('a check older than 10 days means the weekly job stopped', () => {
 	assert.equal(imagesStatus(check(10 * day + 1), now).state, 'stale');
 });
 
+test('a check that could not look everything up is only partial', () => {
+	const result = imagesStatus({ ...check(day), unchecked: ['redis: no answer'] }, now);
+	assert.equal(result.state, 'partial');
+	assert.match(result.detail, /^1 could not be checked/);
+});
+
 test('reports a missing, unreadable or future check as unknown', () => {
 	assert.equal(imagesStatus({ time: null }, now).state, 'unknown');
 	assert.equal(imagesStatus(undefined, now).state, 'unknown');

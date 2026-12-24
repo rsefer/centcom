@@ -51,7 +51,10 @@ def names(keys):
 
 def desired(op, targets):
     """{target: {KEY: value}} from the shared Environment plus each target's own."""
-    return {target: envlib.environment_values(op, target) for target in targets}
+    wanted = {target: envlib.environment_values(op, target) for target in targets}
+    for target in targets:
+        envlib.warn_if_hidden(op, target)
+    return wanted
 
 
 def interactive():
@@ -80,7 +83,7 @@ def sync(args):
     known = envlib.hosts()
     targets = envlib.resolve_targets(args.host, known)
     patience = args.ask_after if args.ask_after and interactive() else None
-    op = envlib.OnePassword(patience=patience, ask=ask_to_wait, read_only=True)
+    op = envlib.OnePassword(patience=patience, ask=ask_to_wait, read_only=not args.desktop)
     try:
         wanted = desired(op, targets)
     except envlib.OnePasswordSkipped:
@@ -199,6 +202,7 @@ def render(args):
     op = envlib.OnePassword(read_only=True)
     try:
         values = envlib.environment_values(op, host)
+        envlib.warn_if_hidden(op, host)
         if args.bootstrap:
             local = envlib.environment_values(op, "local")
             values.update({k: local[k] for k in ("TS_AUTHKEY", "LAN_SUBNET") if local.get(k)})
@@ -217,6 +221,8 @@ def main(argv=None):
     one = commands.add_parser("sync", help="write the 1Password values into the .env files")
     one.add_argument("--host", default="all", help="all or host name(s), comma separated")
     one.add_argument("--dry-run", action="store_true")
+    one.add_argument("--desktop", action="store_true",
+                     help="read through the 1Password app, not the service account token")
     one.add_argument("--show", action="store_true", help="print values instead of their lengths")
     one.add_argument("--user", help="SSH user, if not your local user")
     one.add_argument("--ask-after", type=float, default=0, metavar="SECONDS",

@@ -90,6 +90,9 @@ def via_1password(args, targets, value):
             identifier = op.find(name)
             if identifier is None and not args.dry_run:
                 identifier = op.create(name)
+                if envlib.service_account_token():
+                    print(f"note: '{name}' is new, so `make deploy` cannot read it until you replace "
+                          "the service account token (docs/environment.md)")
             existing = op.secrets(identifier) if identifier else {}
             old = [existing[args.key]] if args.key in existing else []
             outcome, changed = envlib.describe(old, value, args.show)
@@ -111,7 +114,8 @@ def via_1password(args, targets, value):
     if not targets:
         print("No host files to sync: this computer reads 1Password directly.")
         return 0
-    return load_sync().main(["sync", "--host", ",".join(targets)]
+    # Read back through the app: the service account cannot see a newly created Environment.
+    return load_sync().main(["sync", "--desktop", "--host", ",".join(targets)]
                        + (["--show"] if args.show else [])
                        + (["--user", args.user] if args.user else []))
 

@@ -384,12 +384,17 @@ if [ -n "${BACKUP_REPLICA_HOST:-}" ] && [ -n "$upload_dir" ]; then
 			/*) replica_base="$replica_dir" ;;
 			*) replica_base="\$HOME/$replica_dir" ;;
 		esac
+		# As locally, older copies are pruned only when nothing has failed.
+		replica_prune=":"
+		if [ -z "$failures" ]; then
+			replica_prune="find \"\$d\" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*-[0-9]*' -mtime +$((BACKUP_RETENTION - 1)) -exec rm -rf -- {} +"
+		fi
 		echo "Copying to $BACKUP_REPLICA_HOST:$replica_dir/$TIMESTAMP/"
 		if ! tar -C "$(dirname "$upload_dir")" -cf - "$TIMESTAMP" | ssh -o BatchMode=yes -o ConnectTimeout=10 \
 			"$BACKUP_REPLICA_HOST" "set -eu; d=\"$replica_base\"; mkdir -p \"\$d\"; chmod 700 \"\$d\"; \
 rm -rf \"\$d/.incoming\"; mkdir \"\$d/.incoming\"; tar -C \"\$d/.incoming\" -xf -; \
 rm -rf \"\$d/$TIMESTAMP\"; mv \"\$d/.incoming/$TIMESTAMP\" \"\$d/$TIMESTAMP\"; rmdir \"\$d/.incoming\"; \
-find \"\$d\" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*-[0-9]*' -mtime +$((BACKUP_RETENTION - 1)) -exec rm -rf -- {} +"; then
+$replica_prune"; then
 			echo "✗ Copy to $BACKUP_REPLICA_HOST failed" >&2
 			failures="$failures replica"
 		fi

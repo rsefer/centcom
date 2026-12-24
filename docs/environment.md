@@ -40,6 +40,8 @@ never in a file or the repo, and `envlib.py` reads it with `security`.
   and always ask the app, because a service account cannot write to existing Environments.
 - A service account's Environments cannot change after creation. To add one, create a new
   service account and replace the token (1Password > Developer > Directory > Infrastructure Secrets).
+  `make env-set` reads through the app, so it still syncs a new Environment; `make deploy` and
+  `make env-sync` warn about hosts whose Environment the token cannot see.
 - Set up or replace the token (it is shown once, so keep it in 1Password too). Run this and paste
   the token at the prompt. Do not use `security`'s own `-w` prompt: it cuts the token off at 128 characters.
 

@@ -94,6 +94,23 @@ case "$NAME" in
 		;;
 esac
 
+# Replacing files under a running service corrupts its data.
+if [ "$TARGET_KIND" = "volume" ]; then
+	in_use="$(docker ps --filter "volume=$TARGET" --format '{{.Names}}')"
+else
+	# The volume filter does not match the host side of a bind mount.
+	running="$(docker ps -q)"
+	mounts=""
+	if [ -n "$running" ]; then
+		mounts="$(docker inspect --format '{{$name := .Name}}{{range .Mounts}}{{$name}}|{{.Source}}{{println}}{{end}}' $running)"
+	fi
+	in_use="$(printf '%s\n' "$mounts" | awk -F '|' -v target="$TARGET" '$2 == target { sub("^/", "", $1); print $1 }')"
+fi
+if [ -n "$in_use" ]; then
+	echo "'$TARGET' is in use; stop these containers first:" $in_use >&2
+	exit 1
+fi
+
 echo "This will REPLACE all contents of $TARGET_KIND '$TARGET'"
 printf "Type 'yes' to continue: "
 read -r answer

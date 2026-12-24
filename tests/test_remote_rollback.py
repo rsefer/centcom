@@ -84,6 +84,18 @@ class RemoteRollbackTests(RemoteHostsFixture):
         self.assertNotEqual(self.head("northcom"), first)
         self.assertNotIn("reload.sh", self.log.read_text())
 
+    def test_hosts_already_at_the_given_commit_are_skipped(self):
+        first = self.head("northcom")
+        self.publish("second")
+        self.deploy("southcom.local")
+        result = self.rollback("all", "main", first)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.head("southcom"), first)
+        self.assertNotIn("northcom reload.sh", self.log.read_text())
+        again = self.rollback("all", "main", first)
+        self.assertNotEqual(again.returncode, 0)
+        self.assertIn("nothing to roll back", again.stderr)
+
     def test_commit_must_be_an_ancestor_of_the_host(self):
         first = self.head("northcom")
         self.publish("second")

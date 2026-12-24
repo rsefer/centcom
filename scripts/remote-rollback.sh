@@ -44,13 +44,18 @@ fi
 # Preflight every host before changing any. Each host prints the full commit
 # it would return to as its only standard output.
 targets=""
+changing=""
 for host in $HOSTS; do
 	echo "Checking $host"
 	expected_host="-"
 	if [ "$TARGET_HOST" = all ]; then
 		expected_host="$host"
 	fi
-	target="$(connect "$host" sh -s -- "$TARGET_BRANCH" "${TARGET_COMMIT:--}" "$expected_host" <<'REMOTE'
+	skip_current="-"
+	if [ "$TARGET_HOST" = all ] && [ -n "$TARGET_COMMIT" ]; then
+		skip_current=skip
+	fi
+	target="$(connect "$host" sh -s -- "$TARGET_BRANCH" "${TARGET_COMMIT:--}" "$expected_host" "$skip_current" <<'REMOTE'
 	set -eu
 	cd ~/centcom
 	if [ "$3" != "-" ] &&
@@ -80,6 +85,10 @@ for host in $HOSTS; do
 		exit 1
 	fi
 	if [ "$target" = "$(git rev-parse HEAD)" ]; then
+		if [ "$4" = skip ]; then
+			echo current
+			exit 0
+		fi
 		echo "Refusing rollback: already at $target" >&2
 		exit 1
 	fi
@@ -94,16 +103,26 @@ for host in $HOSTS; do
 	echo "$target"
 REMOTE
 	)"
+	if [ "$target" = current ]; then
+		echo "  $host: already there"
+		continue
+	fi
 	echo "  $host: roll back to $target"
 	targets="$targets $target"
+	changing="$changing $host"
 done
+
+if [ -z "$changing" ]; then
+	echo "Every host is already at $TARGET_COMMIT; nothing to roll back." >&2
+	exit 1
+fi
 
 if [ -z "$TARGET_COMMIT" ] && [ "$(printf '%s\n' $targets | sort -u | wc -l)" -gt 1 ]; then
 	echo "Hosts would return to different commits; pass a commit (TO=...) to roll all back to one." >&2
 	exit 1
 fi
 
-for host in $HOSTS; do
+for host in $changing; do
 	echo "Rolling back $host"
 	connect "$host" sh -s -- "${TARGET_COMMIT:--}" <<'REMOTE'
 	set -eu

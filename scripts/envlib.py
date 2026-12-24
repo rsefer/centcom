@@ -296,6 +296,13 @@ def environment_values(op, target):
     return values
 
 
+def warn_if_hidden(op, target):
+    """The service account sees only the Environments that existed when it was created."""
+    if "OP_SERVICE_ACCOUNT_TOKEN" in op.environ and op.find(environment_name(target)) is None:
+        print(f"{target}: the service account token sees no '{environment_name(target)}'; if it exists, "
+              "replace the token (docs/environment.md)", file=sys.stderr)
+
+
 def workstation_values():
     """What a command on this computer would find in a .env: CENTCOM plus CENTCOM local.
 

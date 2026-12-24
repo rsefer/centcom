@@ -144,6 +144,7 @@ host) proves the newest backup restores, without touching live data:
   agent already uses) and checked: it extracts (empty archives pass: some volumes are legitimately empty), every SQLite database passes
   `PRAGMA integrity_check`, and the files that service cannot run without are present
   (`EXPECT` in the script). Vaultwarden must hold at least one user and Pi-hole at least one adlist.
+- A backup marked `INCOMPLETE`, or missing an archive for a service this host runs, fails.
 - The newest encrypted Vaultwarden backup is checked to be a non-empty age file. The drill cannot
   decrypt it: that needs your private key, so test that yourself now and then with
   `age -d -i key.txt <file> | tar tz`.

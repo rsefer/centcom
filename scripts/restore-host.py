@@ -57,22 +57,10 @@ def load_module(name, filename):
 
 registry = load_module("centcom_services", "services.py")
 drill = load_module("centcom_restore_drill", "restore-drill.py")
+BESPOKE, components = drill.BESPOKE, drill.components
 
 PIHOLE_GRAVITY = ("cp /etc/pihole/gravity-config.db /etc/pihole/gravity.db"
                   " && chown pihole:pihole /etc/pihole/gravity.db && pihole -g")
-
-# Services whose backup code is hand-written in scripts/backup.sh. `gate` is the Compose service
-# a host must run for the backup to exist; `services` are stopped around the restore.
-BESPOKE = [
-    {"name": "pihole", "gate": "pihole", "services": ["pihole"], "archives": ["pihole_data", "pihole_dnsmasq"]},
-    {"name": "beszel", "gate": "beszel", "services": ["beszel"], "archives": ["beszel_data"]},
-    {"name": "beszel-agent", "gate": "beszel-agent", "services": ["beszel-agent"],
-     "archives": ["beszel_agent_data"]},
-    {"name": "caddy", "gate": "caddy", "services": ["caddy"], "archives": ["caddy_data"]},
-    {"name": "freshrss", "gate": "rss", "services": ["rss"],
-     "archives": ["freshrss_data", "freshrss_extensions"]},
-    {"name": "golink", "gate": "golink", "services": ["golink"], "archives": ["golink_data"]},
-]
 
 # After the service is back up: commands run in order (a failure fails the service), and notes
 # for the steps nobody can script, printed at the end.
@@ -91,15 +79,6 @@ def run(args, timeout=3600, input=None):
 
 def tail(done, size=300):
     return " ".join(((done.stderr or "") + " " + (done.stdout or "")).split())[-size:]
-
-
-def components(config, running):
-    """Everything restorable on a host running the Compose services `running`, in restore order."""
-    found = [{"name": name, "gate": service["backup"]["services"][0],
-              "services": list(service["backup"]["services"]),
-              "archives": [volume["name"] for volume in service["backup"]["volumes"]]}
-             for name, service in config["services"].items() if "backup" in service]
-    return [item for item in found + BESPOKE if item["gate"] in running]
 
 
 def compose_state():
