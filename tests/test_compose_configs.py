@@ -19,6 +19,8 @@ SKIP = shutil.ignore_patterns(".git", ".env", "node_modules", "dist", "data", "e
 
 # Services that differ from the default of the shared proxy network only.
 PRIVATE_NETWORKS = {
+    # Published on its own port; the proxied apps have no business reaching it.
+    "timemachine": {"default"},
     "doop": {"caddy_net", "doop_net"},
     "doop-db": {"doop_net"},
     "nutrition": {"caddy_net", "nutrition_net"},
@@ -217,7 +219,7 @@ class ComposeConfigTests(unittest.TestCase):
 
     def test_westcom_publishes_dev_only_on_its_tailscale_ip(self):
         config = self.config("westcom")
-        self.assertEqual(set(config["services"]), {"beszel-agent", "status-agent", "dev"})
+        self.assertEqual(set(config["services"]), {"beszel-agent", "status-agent", "dev", "timemachine"})
         self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["dev"]["ports"]},
                          {("100.64.0.4", "18092")})
 

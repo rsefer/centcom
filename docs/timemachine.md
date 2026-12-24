@@ -1,35 +1,14 @@
 # Time Machine
 
-An external drive on westcom that Macs back up to with Time Machine, at home or over
-Tailscale. It is **not** in the centcom backups. The code is in place but switched off
-until the drive is connected.
+An external 4 TB drive on westcom that Macs back up to with Time Machine, at home or over
+Tailscale. It is **not** in the centcom backups.
 
-## Switching it on
+## Setting up a drive
 
-1. Plug the drive into a USB 3 port and find it: `ls -l /dev/disk/by-id/ | grep -v part`.
+1. Plug it into a USB 3 port and find it: `ls -l /dev/disk/by-id/ | grep -v part`.
 2. **This erases it.** On westcom, from `~/centcom`:
    `./scripts/setup-timemachine.sh /dev/disk/by-id/<drive>`
-3. Set the password: `make env-set KEY=TIMEMACHINE_PASSWORD HOST=all`.
-4. In `docker-compose.westcom.yml`, add under `services:`
-
-   ```yaml
-     timemachine:
-       extends:
-         file: services/timemachine/compose.yaml
-         service: timemachine
-   ```
-
-5. In `services.toml`, add the drive and extend westcom's `[hardware]` line:
-
-   ```toml
-   [[disks.westcom]]
-   name = "timemachine"
-   label = "Time Machine drive"
-   path = "/mnt/timemachine"
-   ```
-
-6. Remove `timemachine` from `waiting` in `tests/test_host_files.py`, run `make diagram`
-   and `make test`, then commit, push, `make policy-apply` and `make deploy`.
+3. The share needs `TIMEMACHINE_PASSWORD` (`make env-set KEY=TIMEMACHINE_PASSWORD HOST=all`).
 
 ## Adding it to a Mac
 

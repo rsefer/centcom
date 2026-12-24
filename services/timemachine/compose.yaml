@@ -1,5 +1,4 @@
-# Time Machine share on an external drive (docs/timemachine.md). Not run by any host yet:
-# add it to a host file once the drive is set up.
+# Time Machine share on an external drive, run by westcom (docs/timemachine.md).
 services:
   timemachine:
     extends:

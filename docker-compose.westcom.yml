@@ -25,6 +25,12 @@ services:
     ports:
       - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18092:2222"
 
+  # Time Machine share on the external drive (docs/timemachine.md).
+  timemachine:
+    extends:
+      file: services/timemachine/compose.yaml
+      service: timemachine
+
 volumes:
   beszel_agent_data:
   beszel_socket:
