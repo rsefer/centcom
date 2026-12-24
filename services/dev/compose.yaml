@@ -33,6 +33,7 @@ services:
       DEV_SSH_PUBLIC_KEYS: ${DEV_SSH_PUBLIC_KEYS:?Set DEV_SSH_PUBLIC_KEYS to your SSH public key}
       GH_TOKEN: ${DEV_GH_TOKEN:-}
       DEV_REX_TAILSCALE: ${DEV_REX_TAILSCALE:-}
+      DEV_PM_STANDBY: ${DEV_PM_STANDBY:-}
     volumes:
       - dev_home:/home/dev
     networks:

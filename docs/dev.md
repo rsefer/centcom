@@ -149,6 +149,31 @@ The container runs a [T3 Code](https://github.com/pingdotgg/t3code/blob/main/doc
 - **Restarts.** Recreating `dev` (a new release or a changed limit) stops running threads.
 - **Logs.** `~/.t3/userdata/logs` in the container. Its stdout is discarded because it prints a pairing link.
 
+## pm standby agent
+
+The container can be [pm](https://github.com/SeferDesign/pm)'s standby agent: it takes
+research, design, planning and AI questions while the Mac's agent is offline. It is off by
+default. `pm agent install` needs systemd, so the entrypoint runs the agent instead.
+
+1. In `dev`, with `claude` signed in, install Rust with [rustup](https://rustup.rs), then:
+
+   ```sh
+   git clone https://github.com/SeferDesign/pm.git ~/pm
+   ~/.cargo/bin/cargo install --path ~/pm/cli --locked
+   ~/.cargo/bin/pm login --device --url <pm API address>
+   ```
+
+2. `make env-set KEY=DEV_PM_STANDBY HOST=all`, entering `1`. Only the host running `dev` uses it.
+3. `make deploy HOST=westcom`.
+
+- **Check it.** `tail ~/.pm/agent.log` and `pgrep -af 'pm agent'`.
+- **Update it.** `git -C ~/pm pull`, the `cargo install` line with `--force`, then
+  `pkill -f 'pm agent --standby'`; it is back within 30 seconds.
+- **Restarts.** Recreating `dev` stops work the standby is running.
+- **Off again.** Remove `DEV_PM_STANDBY` and deploy.
+- **Same isolation as the rest of `dev`.** The pm login is in `~/.pm`, which anything running
+  in `dev` can read.
+
 ## Moving it to another host
 
 1. On the new host, move the `dev` service, `dev_home` volume and `dev_net` network from

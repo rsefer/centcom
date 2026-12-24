@@ -1,5 +1,6 @@
 #!/bin/bash
-# Prepares the dev user's home (a volume), then runs sshd, the Rex server and the T3 Code server.
+# Prepares the dev user's home (a volume), then runs sshd, the Rex server, the T3 Code server
+# and, when DEV_PM_STANDBY is set, the pm standby agent.
 # Everything derived from .env is rewritten on each start, so .env stays the source
 # of truth; everything the user creates (clones, Claude login, shell history, Rex's saved
 # sessions) is kept.
@@ -84,14 +85,41 @@ rex_supervisor=$!
 ) &
 t3_supervisor=$!
 
+# The pm standby agent, off unless DEV_PM_STANDBY is set. It does AI work for pm while the
+# Mac is offline. `pm agent install` needs systemd, which this container lacks, so it is run
+# here. pm itself is not in the image: it is built and signed in from inside dev, and both
+# stay in the volume (docs/dev.md). Until then this only waits.
+pm_supervisor=""
+if [ -n "${DEV_PM_STANDBY:-}" ]; then
+	(
+		umask 077
+		child=""
+		trap 'kill "$child" 2>/dev/null; wait; exit 0' TERM
+		while :; do
+			if [ -x "$home/.cargo/bin/pm" ]; then
+				mkdir -p "$home/.pm"
+				"$home/.cargo/bin/pm" agent --standby >> "$home/.pm/agent.log" 2>&1 &
+				child=$!
+				wait "$child" || true
+				echo "pm standby agent exited; restarting in 30s" >&2
+			fi
+			sleep 30 &
+			child=$!
+			wait "$child"
+		done
+	) &
+	pm_supervisor=$!
+fi
+
 /usr/sbin/sshd -D -e -f /etc/dev/sshd_config &
 sshd_pid=$!
 
-# On `docker stop`, stop T3 Code cleanly and let Rex save its sessions (they come back on the next start) before
+# On `docker stop`, stop T3 Code and the pm agent cleanly and let Rex save its sessions (they come back on the next start) before
 # everything goes. The supervisor is killed first so it does not restart the server.
 stop() {
 	trap '' TERM INT
-	kill "$rex_supervisor" "$t3_supervisor" 2>/dev/null || true
+	# shellcheck disable=SC2086
+	kill "$rex_supervisor" "$t3_supervisor" $pm_supervisor 2>/dev/null || true
 	rex server stop > /dev/null 2>&1 || true
 	kill "$sshd_pid" 2>/dev/null || true
 	wait
@@ -101,5 +129,6 @@ trap stop TERM INT
 
 wait "$sshd_pid"
 status=$?
-kill "$rex_supervisor" "$t3_supervisor" 2>/dev/null || true
+# shellcheck disable=SC2086
+kill "$rex_supervisor" "$t3_supervisor" $pm_supervisor 2>/dev/null || true
 exit "$status"
