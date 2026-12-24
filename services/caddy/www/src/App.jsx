@@ -132,32 +132,96 @@ function useApplicationStatus() {
 
 const BADGE_COLORS = { ok: 'green', warn: 'amber', bad: 'red', unknown: 'gray' };
 
+// "2026-12-21 20:36:46 message" from the self-heal log, split for the table.
+const EVENT_LINE = /^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d):\d\d (.*)$/;
+// "image:tag has a newer build ..." or "image: pinned 1.0, ..." from the image check.
+const IMAGE_LINE = /^(.+?)(?:: | (?=has ))(.*)$/;
+
+function DetailSection({ title, children }) {
+	return (
+		<section>
+			<Text as="p" size="1" color="gray" weight="medium" className="status-heading">{title}</Text>
+			{children}
+		</section>
+	);
+}
+
+function HostDetails({ rows }) {
+	const images = rows.find(({ key }) => key === 'images')?.events ?? [];
+	const events = rows.find(({ key }) => key === 'selfheal')?.events ?? [];
+	return (
+		<details className="status-details">
+			<summary>Details</summary>
+			<div className="status-sections">
+				<DetailSection title="Checks">
+					<dl className="status-list">
+						{rows.map(({ key, label, detail, state }) => (
+							<Fragment key={key}>
+								<dt>{label}</dt>
+								<dd className={state === 'bad' ? 'is-bad' : undefined}>{detail}</dd>
+							</Fragment>
+						))}
+					</dl>
+				</DetailSection>
+				{images.length > 0 && (
+					<DetailSection title="Image updates">
+						<ul className="status-images">
+							{images.map((line) => {
+								const [, name, note] = line.match(IMAGE_LINE) ?? [null, line, ''];
+								return (
+									<li key={line}>
+										<code>{name}</code>
+										{note && <span>{note}</span>}
+									</li>
+								);
+							})}
+						</ul>
+					</DetailSection>
+				)}
+				{events.length > 0 && (
+					<DetailSection title="Recent events">
+						<dl className="status-list">
+							{events.map((line, index) => {
+								const match = line.match(EVENT_LINE);
+								return (
+									<Fragment key={index}>
+										<dt>{match ? `${match[1]}/${match[2]} ${match[3]}` : ''}</dt>
+										<dd>{match ? match[4] : line}</dd>
+									</Fragment>
+								);
+							})}
+						</dl>
+					</DetailSection>
+				)}
+			</div>
+		</details>
+	);
+}
+
 function StatusCard({ host, data, error }) {
 	const rows = error ? [] : hostRows(data);
 	return (
-		<Card size="2">
-			<Flex justify="between" align="center" gap="2">
-				<Heading as="h3" size="3">{host}</Heading>
-				<Badge color={error ? 'red' : 'green'}>{error ? 'Agent unreachable' : 'Agent reachable'}</Badge>
+		<Card size="1">
+			<Flex direction={{ initial: 'column', md: 'row' }} gap="3">
+				<Flex className="status-host" direction={{ initial: 'row', md: 'column' }} justify={{ initial: 'between', md: 'start' }} align={{ initial: 'center', md: 'start' }} gap="2">
+					<Heading as="h3" size="3">{host}</Heading>
+					<Badge color={error ? 'red' : 'green'}>{error ? 'Unreachable' : 'Reachable'}</Badge>
+				</Flex>
+				{error ? (
+					<Text as="p" size="2" color="gray">Status unavailable: {error}</Text>
+				) : (
+					<div className="status-checks">
+						{rows.map(({ key, label, detail, state, badge, value }) => (
+							<div key={key}>
+								<Text as="p" size="1" color="gray">{label}</Text>
+								<Badge color={BADGE_COLORS[state]} size="2">{state === 'bad' ? badge : value ?? badge}</Badge>
+								{state === 'bad' && <Text as="p" size="1" color="red">{detail}</Text>}
+							</div>
+						))}
+					</div>
+				)}
 			</Flex>
-			{error ? (
-				<Text as="p" size="2" color="gray" mt="3">Status unavailable: {error}</Text>
-			) : (
-				<Box mt="2">
-					{rows.map(({ key, label, detail, state, badge, events }) => (
-						<div key={key} className="status-row">
-							<Flex justify="between" align="center" gap="2">
-								<Text size="2" weight="medium">{label}</Text>
-								<Badge color={BADGE_COLORS[state]} size="1">{badge}</Badge>
-							</Flex>
-							<Text as="p" size="1" color={state === 'bad' ? 'red' : 'gray'}>{detail}</Text>
-							{events?.length > 0 && (
-								<Text as="p" size="1" color="gray" className="status-events">{events.join('\n')}</Text>
-							)}
-						</div>
-					))}
-				</Box>
-			)}
+			{!error && <HostDetails rows={rows} />}
 		</Card>
 	);
 }
@@ -174,24 +238,23 @@ function OperationalStatus({ status, applicationStatus }) {
 	const { problems, ready } = problemCount(status, applicationStatus, STATUS_SERVICES);
 	const applications = SERVICES.filter(({ service }) => service);
 	return (
-		<Box mt="4">
-			<Flex justify="between" align="center" wrap="wrap" gap="2">
-				<Heading as="h2" size="6">Live status</Heading>
-				<Link href={serviceHref({ service: 'beszel' })} size="2">Host metrics in Beszel</Link>
-			</Flex>
-			<Flex align="center" gap="2" mt="2" mb="5" wrap="wrap">
-				<Badge color={!ready && problems === 0 ? 'gray' : problems ? 'red' : 'green'} size="2">
-					{!ready && problems === 0 ? 'Checking' : problems ? `${problems} ${problems === 1 ? 'problem' : 'problems'}` : 'All normal'}
-				</Badge>
-				<Text size="1" color="gray">Refreshes every 30 seconds</Text>
+		<Box>
+			<Flex justify="between" align="center" wrap="wrap" gap="2" mb="3">
+				<Flex align="center" gap="3" wrap="wrap">
+					<Heading as="h2" size="5">Live status</Heading>
+					<Badge color={!ready && problems === 0 ? 'gray' : problems ? 'red' : 'green'} size="2">
+						{!ready && problems === 0 ? 'Checking' : problems ? `${problems} ${problems === 1 ? 'problem' : 'problems'}` : 'All normal'}
+					</Badge>
+					<Checked at={status?.checkedAt} pending="Checking hosts..." />
+				</Flex>
+				<Flex gap="4">
+					<Link href="/" size="2">Back to services</Link>
+					<Link href={serviceHref({ service: 'beszel' })} size="2">Host metrics in Beszel</Link>
+				</Flex>
 			</Flex>
 
-			<Flex justify="between" align="baseline" gap="2" mb="2">
-				<Heading as="h3" size="4">Hosts</Heading>
-				<Checked at={status?.checkedAt} pending="Checking hosts..." />
-			</Flex>
 			{status && (
-				<Grid columns="1" gap="3">
+				<Grid columns="1" gap="2">
 					{status.hosts.map((host) => <StatusCard key={host.host} {...host} />)}
 				</Grid>
 			)}
@@ -396,15 +459,12 @@ export default function App() {
 			grayColor="slate"
 			radius="medium"
 		>
-			<Box minHeight="100dvh" py="7" px="4" style={{ background: 'var(--gray-2)' }}>
-				<Container size="4">
-					<Heading as="h1" size="8" align="center" mb="3">CENTCOM</Heading>
+			<Box minHeight="100dvh" py={isStatusPage ? '4' : '7'} px="4" style={{ background: 'var(--gray-2)' }}>
+				<Container size="4" maxWidth={isStatusPage ? '100rem' : undefined}>
+					<Heading as="h1" size={isStatusPage ? '6' : '8'} align="center" mb={isStatusPage ? '1' : '3'}>CENTCOM</Heading>
 					<DnsStrip status={status} />
 					{isStatusPage ? (
-						<>
-							<Link href="/" size="2">Back to services</Link>
-							<OperationalStatus status={status} applicationStatus={applicationStatus} />
-						</>
+						<OperationalStatus status={status} applicationStatus={applicationStatus} />
 					) : (
 						<>
 							{SECTIONS.map(({ title, items }, index) => (

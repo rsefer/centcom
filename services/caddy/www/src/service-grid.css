@@ -5,15 +5,122 @@
 	}
 }
 
-/* Live status: one row per check, separated by a hairline. */
-.status-row {
-	padding: var(--space-2) 0;
-	border-top: 1px solid var(--gray-a4);
+/* Live status: a host's checks sit side by side, wrapping on narrow screens. */
+.status-host {
+	flex: none;
 }
 
-.status-row:first-child {
-	border-top: 0;
-	padding-top: 0;
+@media (min-width: 1024px) {
+	.status-host {
+		width: 6.5rem;
+	}
+}
+
+.status-checks {
+	flex: 1;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+	gap: var(--space-3);
+	align-content: start;
+}
+
+.status-checks p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+/* One expansion per host, under its top line. */
+.status-details {
+	margin-top: var(--space-3);
+	border-top: 1px solid var(--gray-a4);
+	font-size: var(--font-size-1);
+}
+
+.status-details summary {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	padding-top: var(--space-2);
+	color: var(--gray-11);
+	cursor: pointer;
+	list-style: none;
+}
+
+.status-details summary::-webkit-details-marker {
+	display: none;
+}
+
+.status-details summary::before {
+	content: '';
+	width: 5px;
+	height: 5px;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg);
+}
+
+.status-details[open] summary::before {
+	transform: rotate(45deg);
+}
+
+.status-sections {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+	gap: var(--space-3);
+	padding-top: var(--space-3);
+}
+
+.status-sections section {
+	min-width: 0;
+	padding: var(--space-3);
+	border-radius: var(--radius-3);
+	background: var(--gray-a2);
+}
+
+.status-heading {
+	margin: 0 0 var(--space-2);
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+}
+
+.status-list {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: var(--space-1) var(--space-3);
+	margin: 0;
+}
+
+.status-list dt {
+	color: var(--gray-11);
+	font-variant-numeric: tabular-nums;
+}
+
+.status-list dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.status-list .is-bad {
+	color: var(--red-11);
+}
+
+.status-images {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.status-images li + li {
+	margin-top: var(--space-2);
+}
+
+.status-images code {
+	display: block;
+	overflow-wrap: anywhere;
+}
+
+.status-images span {
+	color: var(--gray-11);
 }
 
 .status-row p {
@@ -23,16 +130,5 @@
 
 /* Rows that share a grid row get their own rule only when stacked in one column. */
 .status-app {
-	border-top: 0;
 	padding: var(--space-1) 0;
-}
-
-.status-events {
-	margin-top: var(--space-1);
-	padding: var(--space-1) var(--space-2);
-	border-radius: var(--radius-2);
-	background: var(--gray-a3);
-	font-family: var(--code-font-family);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
 }
