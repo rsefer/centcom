@@ -74,7 +74,10 @@ fi
 if [ -z "${RELOAD_SKIP_PULL:-}" ]; then
 	docker compose pull --ignore-buildable
 fi
-docker compose build
+# A host with nothing to build (eastcom) would otherwise say so on every deploy.
+if docker compose config --format json | grep -q '"build":'; then
+	docker compose build
+fi
 docker compose up -d --remove-orphans
 
 # Compose does not always recreate a container whose image changed behind an

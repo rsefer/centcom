@@ -43,6 +43,7 @@ class ReloadTests(unittest.TestCase):
                 'printf "%s\\n" "$*" >> "$TEST_LOG"\n'
                 'case "$*" in\n'
                 '  "compose config --services") printf "%b\\n" "${TEST_SERVICES:-caddy}";;\n'
+                '  "compose config --format json") printf "%s\\n" "${TEST_CONFIG-\\"build\\":}";;\n'
                 '  "compose ps -q "*) printf "service-id\\n";;\n'
                 '  "compose ps -q") printf "%b\\n" "${TEST_CONTAINERS:-}";;\n'
                 '  "inspect --format {{.Config.Image}} "*) printf "example/app:1\\n";;\n'
@@ -83,8 +84,9 @@ class ReloadTests(unittest.TestCase):
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = self.log.read_text().splitlines()
-        self.assertEqual(commands[:4], ["compose config --services",
+        self.assertEqual(commands[:5], ["compose config --services",
                                        "compose pull --ignore-buildable",
+                                       "compose config --format json",
                                        "compose build", "compose up -d --remove-orphans"])
         self.assertIn("compose up -d --no-deps --force-recreate caddy", commands)
         routes = (self.root / "services/caddy/generated/routes.caddy").read_text()
@@ -117,6 +119,12 @@ class ReloadTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("firewall check", self.log.read_text().splitlines())
 
+    def test_skips_the_build_on_a_host_with_nothing_to_build(self):
+        self.env["TEST_CONFIG"] = "{}"
+        result = self.reload()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("compose build", self.log.read_text().splitlines())
+
     def test_waits_for_openclaw_to_be_healthy_before_finishing(self):
         self.env["TEST_SERVICES"] = "openclaw"
         result = self.reload()
@@ -146,8 +154,8 @@ class ReloadTests(unittest.TestCase):
         result = self.reload()
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = self.log.read_text().splitlines()
-        self.assertEqual(commands[:3], ["compose config --services", "compose build",
-                                       "compose up -d --remove-orphans"])
+        self.assertEqual(commands[:4], ["compose config --services", "compose config --format json",
+                                       "compose build", "compose up -d --remove-orphans"])
         self.assertNotIn("compose pull --ignore-buildable", commands)
         self.assertFalse([c for c in commands if "prune" in c])
 
