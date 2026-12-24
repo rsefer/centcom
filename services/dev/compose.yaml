@@ -46,7 +46,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: ${DEV_MEM_LIMIT:-3g}
+    mem_limit: ${DEV_MEM_LIMIT:-8g}
     cpus: ${DEV_CPUS:-2}
     pids_limit: 1024
     healthcheck:

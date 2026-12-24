@@ -98,7 +98,7 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
   push a branch, and sign in again after a loss. It is also written constantly by installs and
   builds, so run it from an SSD, not an SD card (see
   [Booting from an external disk](hosts.md#booting-from-an-external-disk)).
-- **Limits.** 2 CPUs and 3 GB by default (`DEV_CPUS`, `DEV_MEM_LIMIT`). Size them to the
+- **Limits.** 2 CPUs and 8 GB by default (`DEV_CPUS`, `DEV_MEM_LIMIT`). Size them to the
   host in Beszel; a Pi that also runs DNS should not be starved by a build.
 - **Tools.** The image has no sudo and no Docker. Install per-user tools into `~/.local`, or add them to
   `services/dev/Dockerfile` and redeploy. Running containers inside `dev` is not supported.
