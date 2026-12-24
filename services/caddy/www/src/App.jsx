@@ -191,7 +191,7 @@ function OperationalStatus({ status, applicationStatus }) {
 				<Checked at={status?.checkedAt} pending="Checking hosts..." />
 			</Flex>
 			{status && (
-				<Grid columns={{ initial: '1', md: '3' }} gap="3">
+				<Grid columns="1" gap="3">
 					{status.hosts.map((host) => <StatusCard key={host.host} {...host} />)}
 				</Grid>
 			)}
