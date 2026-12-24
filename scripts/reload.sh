@@ -107,12 +107,12 @@ fi
 if printf '%s\n' "$services" | grep -Fxq rss; then
 	sh scripts/install-freshrss-extensions.sh || echo "Warning: FreshRSS extension install failed"
 fi
-# Executor initializes its embedded database on start and its own health check
-# allows 120s, so give it longer; /health is 503 until then.
-for service in caddy rss pihole executor beszel; do
+# Executor initializes its embedded database on start, and OpenClaw answers 502 through
+# Caddy until its gateway is up. Both health checks allow 120s, so give them longer.
+for service in caddy rss pihole executor openclaw beszel; do
 	if printf '%s\n' "$services" | grep -Fxq "$service"; then
 		case "$service" in
-			executor) wait_for_service "$service" 180 ;;
+			executor | openclaw) wait_for_service "$service" 180 ;;
 			*) wait_for_service "$service" 90 ;;
 		esac
 	fi

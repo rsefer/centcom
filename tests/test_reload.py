@@ -117,6 +117,11 @@ class ReloadTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("firewall check", self.log.read_text().splitlines())
 
+    def test_waits_for_openclaw_to_be_healthy_before_finishing(self):
+        self.env["TEST_SERVICES"] = "openclaw"
+        result = self.reload()
+        self.assertIn("Service 'openclaw' is ready (healthy)", result.stdout)
+
     def test_waits_for_executor_to_be_healthy_before_finishing(self):
         self.env["TEST_SERVICES"] = "caddy\nexecutor"
         result = self.reload()
