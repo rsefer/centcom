@@ -4,6 +4,7 @@ boot-recover.log
 backup.log
 alert-watch.log
 backup-vaultwarden.log
+check-images.log
 .op/plugins/aws.json
 /compose.yaml
 /data/
