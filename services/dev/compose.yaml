@@ -46,7 +46,7 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: ${DEV_MEM_LIMIT:-8g}
-    cpus: ${DEV_CPUS:-2}
+    cpus: ${DEV_CPUS:-4}
     pids_limit: 1024
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/2222 && read -r -n 4 -u 3 banner && [ \"$$banner\" = SSH- ]"]
