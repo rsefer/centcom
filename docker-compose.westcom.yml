@@ -31,6 +31,8 @@ services:
     extends:
       file: services/caddy/generated/westcom.compose.yaml
       service: openclaw
+    # OpenClaw shows this as its name; without it, the container ID.
+    hostname: openclaw-westcom
 
   # Time Machine share on the external drive (docs/timemachine.md).
   timemachine:
