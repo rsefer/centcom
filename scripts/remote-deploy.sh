@@ -251,4 +251,24 @@ for host in $HOSTS; do
 	[ -z "$warnings" ] || echo "$warnings"
 done
 
+# Refresh each host's "Images" row on Live status, which would otherwise show what the weekly
+# check found before this deploy. The release is already out, so nothing here can fail it;
+# the check exits 1 when an image is behind, and an ssh problem just leaves the old row.
+check_images() {
+	connect "$1" sh -s <<'REMOTE'
+	cd ~/centcom
+	python3 scripts/check-images.py --local
+REMOTE
+}
+images_start="$(date +%s)"
+for host in $HOSTS; do
+	check_images "$host" > "$PREFLIGHT_DIR/$host.images" 2>&1 &
+done
+wait
+for host in $HOSTS; do
+	printf '\n== image check %s\n' "$host" >> "$LOG"
+	cat "$PREFLIGHT_DIR/$host.images" >> "$LOG"
+done
+echo "  images     checked ($(elapsed "$images_start"))"
+
 echo "Deployed in $(elapsed "$STARTED"). Full output: $LOG"

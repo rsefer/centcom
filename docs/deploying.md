@@ -76,6 +76,9 @@ its own containers. At 15:00, one host (the one that probes the others:
 single email to `DNS_ALERT_TO` when anything is behind, listing the hosts beside
 each image and any host it could not check (`check-images.py --digest --email`).
 `setup-cron.sh` installs both jobs, so `make deploy` adds them. It only reports.
+`make deploy` also ends by running the local check on the hosts it deployed, about 20
+seconds, so Live status reflects the release. That uses about 19 of GitHub's 60 hourly
+requests for a full deploy; past the limit, a host shows "Partly checked".
 `python3 scripts/check-images.py --local` on a host fills in that host's "Images"
 row on [Live status](dashboard.md), which turns amber when an image is behind and
 when no check has run for 10 days.

@@ -13,8 +13,11 @@ class RemoteDeployTests(RemoteHostsFixture):
             cwd=self.homes / host / "centcom", text=True).strip()
 
     def log_lines(self):
-        # The two preflights run concurrently, so their order is not fixed.
+        # The two preflights run concurrently, as do the closing image checks, so their
+        # order is not fixed. A deploy that stops early has no image checks.
         lines = self.log.read_text().splitlines()
+        if lines[-2:] in (["connect southcom", "connect northcom"], ["connect northcom", "connect southcom"]):
+            lines[-2:] = sorted(lines[-2:])
         return sorted(lines[:2]) + lines[2:]
 
     def deploy(self, **env):
@@ -37,6 +40,7 @@ class RemoteDeployTests(RemoteHostsFixture):
             "connect northcom", "northcom check-services.py",
             "connect southcom", "southcom setup-cron.sh", "southcom reload.sh",
             "connect southcom", "southcom check-services.py",
+            "connect northcom", "connect southcom",  # the image checks
         ])
         for host in ("northcom", "southcom"):
             actual = subprocess.check_output(
@@ -170,6 +174,7 @@ class RemoteDeployTests(RemoteHostsFixture):
             "connect northcom", "northcom check-services.py",
             "connect southcom", "southcom setup-cron.sh", "southcom reload.sh",
             "connect southcom", "southcom check-services.py",
+            "connect northcom", "connect southcom",  # the image checks
         ])
 
     def test_failed_backup_stops_before_any_host_changes(self):
@@ -217,6 +222,11 @@ class RemoteDeployTests(RemoteHostsFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         reloads = [line for line in self.log.read_text().splitlines() if "reload.sh" in line]
         self.assertEqual(reloads, ["northcom reload.sh", "southcom reload.sh"])
+
+    def test_the_image_check_runs_after_every_host_is_deployed(self):
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("images     checked", result.stdout)
 
     def test_log_records_how_long_each_step_took(self):
         log = self.work / "deploy.log"
