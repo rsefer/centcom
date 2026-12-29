@@ -24,14 +24,14 @@ def settings():
                              fallback=True)
 
 
-def dns_lookup(server, hostname):
+def dns_lookup(server, hostname, timeout=5):
     labels = hostname.rstrip(".").split(".")
     question = b"".join(bytes([len(label)]) + label.encode("ascii") for label in labels)
     question += b"\0" + struct.pack("!HH", 1, 1)
     query_id = secrets.randbits(16)
     query = struct.pack("!HHHHHH", query_id, 0x0100, 1, 0, 0, 0) + question
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(5)
+        sock.settimeout(timeout)
         sock.connect((server, 53))
         sock.sendall(query)
         response = sock.recv(4096)

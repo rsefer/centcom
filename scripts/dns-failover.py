@@ -38,9 +38,7 @@ import datetime
 import importlib.util
 import json
 import os
-import random
 import socket
-import struct
 import subprocess
 import sys
 import time
@@ -64,6 +62,7 @@ sync = load("sync_tailscale_dns", "sync-tailscale-dns.py")
 alerts = load("alerts", "alerts.py")
 send_email = alerts.send_email
 proxy_failover = load("proxy_failover", "proxy-failover.py")
+checks = load("check_services", "check-services.py")
 
 API_FAILURES_BEFORE_ALERT = 3
 UNSENT_KEPT = 20  # messages held for retry while email is failing
@@ -72,20 +71,11 @@ UNSENT_KEPT = 20  # messages held for retry while email is failing
 # --- Probe -----------------------------------------------------------------
 
 def dns_query(ip, name, timeout=2.0):
-    ident = random.randrange(65536)
-    question = b"".join(bytes([len(p)]) + p.encode() for p in name.rstrip(".").split(".")) + b"\0"
-    packet = struct.pack(">HHHHHH", ident, 0x0100, 1, 0, 0, 0) + question + struct.pack(">HH", 1, 1)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(timeout)
-        try:
-            sock.sendto(packet, (ip, 53))
-            data = sock.recv(512)
-        except OSError:
-            return False
-    if len(data) < 12:
+    try:
+        checks.dns_lookup(ip, name, timeout)
+    except (OSError, ValueError):
         return False
-    rid, flags = struct.unpack(">HH", data[:4])
-    return rid == ident and bool(flags & 0x8000) and (flags & 0xF) == 0
+    return True
 
 
 def probe(ip, name):
@@ -156,9 +146,12 @@ def manual_hold(state, dns, any_healthy, now, hours):
     This script only turns override off when no Pi-hole is healthy, and records that
     in state["script_disabled"]. Override found OFF while one is healthy, with no such
     record, was turned off by a person: hold for `hours` from first sight, then
-    release. Returns (hold, message or None); mutates state["manual_off_until"].
+    release. The expired window is kept until override is on again, so a failed write is
+    retried. Returns (hold, message or None); mutates state.
     """
     current = bool(dns.get("preferences", {}).get("overrideLocalDNS"))
+    if current:
+        state.pop("script_disabled", None)
     if current or not any_healthy or state.get("script_disabled"):
         state.pop("manual_off_until", None)
         return False, None
@@ -171,7 +164,6 @@ def manual_hold(state, dns, any_healthy, now, hours):
                       f"touch the 'paused' file in {state_dir()}.")
     if now < until:
         return True, None
-    del state["manual_off_until"]
     return False, None
 
 
@@ -240,9 +232,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    env = {**policy.settings(), **{k: v for k, v in
-           (line.partition("=")[::2] for line in (ROOT / ".env").read_text().splitlines()) if k.strip()}}
-    env = {k.strip(): v.strip().strip("\"'") for k, v in env.items()}
+    env = policy.settings()
     down_after, up_after = int(env.get("DNS_DOWN_AFTER", 3)), int(env.get("DNS_UP_AFTER", 2))
     hold_hours = float(env.get("MANUAL_OVERRIDE_HOURS", 6))
     name = env.get("DNS_PROBE_NAME", "cloudflare.com")
@@ -290,6 +280,7 @@ def main():
             post(new)
             if new["preferences"]["overrideLocalDNS"] != bool(live.get("preferences", {}).get("overrideLocalDNS")):
                 state["script_disabled"] = not new["preferences"]["overrideLocalDNS"]
+                state.pop("manual_off_until", None)
             log("changed " + "; ".join(changes))
             messages.append("Tailscale DNS updated: " + "; ".join(changes) + ".")
     except (RuntimeError, SystemExit, OSError, ValueError) as error:
@@ -317,7 +308,8 @@ def main():
     if unsent or messages or proxy_messages:
         summary = "\n".join("* " + m for m in unsent + messages + proxy_messages)
         up = [h for h, e in hosts.items() if e["up"]]
-        status = f"\n\nPi-hole state: {', '.join(f'{h}={'up' if e['up'] else 'DOWN'}' for h, e in hosts.items())}"
+        health = ", ".join(f"{h}={'up' if e['up'] else 'DOWN'}" for h, e in hosts.items())
+        status = f"\n\nPi-hole state: {health}"
         if proxy_changed:
             subject = f"[centcom] proxy failover: DNS now points at the {proxy_changed} proxy"
         elif not (messages or proxy_messages):

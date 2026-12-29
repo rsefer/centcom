@@ -1,3 +1,10 @@
+/* No keyboard shortcut to advertise on a touch screen. */
+@media (hover: none) {
+	.search-hint {
+		display: none;
+	}
+}
+
 /* With two columns, an odd last card spans the row. At three columns it stays one card wide. */
 @media (min-width: 520px) and (max-width: 767px) {
 	.service-grid > :last-child:nth-child(odd) {

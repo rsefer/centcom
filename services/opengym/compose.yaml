@@ -3,7 +3,7 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: ghcr.io/duartesantos8/opengym-api:latest
+    image: ghcr.io/duartesantos8/opengym-api:1.4.7
     container_name: opengym-api
     environment:
       - PORT=3000
@@ -21,7 +21,7 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: ghcr.io/duartesantos8/opengym-web:latest
+    image: ghcr.io/duartesantos8/opengym-web:1.4.7
     container_name: opengym-app
     environment:
       - BACKEND=opengym-api
@@ -46,7 +46,7 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: ghcr.io/duartesantos8/opengym-mcp:latest
+    image: ghcr.io/duartesantos8/opengym-mcp:1.4.7
     container_name: opengym-mcp
     profiles:
       - mcp

@@ -32,7 +32,7 @@ REFUSED = {"postgres": "a major version change needs a dump and restore; see doc
 
 def compose_files(root=None):
     root = root or ROOT
-    return sorted(root.glob("services/*/compose.yaml")) + sorted(root.glob("docker-compose.*.yml"))
+    return sorted(root.glob("services/*/*.yaml")) + sorted(root.glob("docker-compose.*.yml"))
 
 
 def parse_ref(ref):

@@ -3,7 +3,7 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: pihole/pihole:latest
+    image: pihole/pihole:2026.12.0
     container_name: pihole
     # The image's own health check is kept; this only makes Docker poll every 2s
     # for the first minute so reload.sh sees "healthy" soon after DNS is up.

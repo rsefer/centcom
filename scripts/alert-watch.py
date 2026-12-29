@@ -22,6 +22,8 @@ Every host checks itself:
   filesystem are one alert. It clears below 80%.
 * SSH server down: each services.toml [ssh] entry on the host (dev) must send an
   SSH banner; the tailnet policy keeps other hosts off that port.
+* agent egress firewall: on a host that runs dev or OpenClaw, `dev-firewall.sh
+  check` passes (its unit is active and matches the current rules).
 * restore drill overdue: $BACKUP_ROOT/.last-drill (written by scripts/restore-drill.py,
   monthly from cron) records no passing drill in the last 45 days. A failing
   drill also emails at once from the drill itself.
@@ -45,12 +47,16 @@ Pi-hole (the host that runs dns-failover.py). It checks
   weeks; an unreachable primary is reported by the host and application probes.
 
 Nothing could report the probe host's own failure, so the last other host in
-services.toml (eastcom) checks that one host's status agent and nothing else.
+services.toml (westcom) checks that one host's status agent and nothing else.
 
 A problem must persist for 3 runs (15 minutes) before probes email, then emails
 once, repeats after 6 hours (24 for backups and self-heal) while it lasts, and
 emails once more when it clears. A message that fails to send is retried on
 the next run. Steady state prints nothing.
+
+Email from these hosts cannot say that all of them, or their network, are down. With
+HEARTBEAT_URL set, each run also requests that URL, so an outside dead-man's switch
+can report the silence.
 
     alert-watch.py             one run
     alert-watch.py --dry-run   report what would be sent; no email and no state
@@ -61,6 +67,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import datetime
 import fcntl
+import http.client
 import importlib.util
 import json
 import os
@@ -293,6 +300,31 @@ def ssh_rows(config, values, host, probe=registry.ssh_error):
     return rows
 
 
+def check_firewall():
+    """None, or why dev-firewall.sh check fails. It needs no root."""
+    try:
+        result = subprocess.run(["sh", str(ROOT / "scripts" / "dev-firewall.sh"), "check"],
+                                capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        return str(error)
+    if result.returncode == 0:
+        return None
+    return result.stderr.strip() or f"exit status {result.returncode}"
+
+
+def firewall_rows(config, host, check=check_firewall):
+    """A row on a host that runs agent containers, whose egress must stay filtered."""
+    placed = config.get("services", {}).get("openclaw", {}).get("placement", [])
+    if not (any(p["host"] == host for p in placed)
+            or any(e["name"] == "dev" for e in config.get("ssh", {}).get(host, []))):
+        return []
+    error = check()
+    return [{"key": "agent-firewall", "label": "agent egress firewall not active", "active": error is not None,
+             "detail": f"The containers running agents on {host} may be unfiltered:\n  {error}",
+             "recovered": f"The agent egress firewall on {host} is in place again.",
+             "confirm": PROBE_CONFIRM, "remind": PROBE_REMIND}]
+
+
 def failover_row(directory, now, first_seen, host):
     """Row for dns-failover.py's heartbeat (state.json is rewritten by every completed run), or None
     when it is not installed on this host."""
@@ -452,7 +484,7 @@ def probe_host_name(config, values):
 def watcher_host_name(config, values):
     """The host that watches the probe host, which cannot report its own failure.
 
-    It is the last host in services.toml other than the probe host (eastcom), and
+    It is the last host in services.toml other than the probe host (westcom), and
     it checks only that one host.
     """
     probe = probe_host_name(config, values)
@@ -524,6 +556,16 @@ def compose(host, due):
 
 
 # --- Main --------------------------------------------------------------------
+
+def heartbeat(url):
+    """Tell the outside dead-man's switch this host ran. The URL is a secret: never logged."""
+    if not url:
+        return
+    try:
+        with urllib.request.urlopen(url, timeout=10):
+            pass
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        log(f"heartbeat failed: {type(error).__name__}")
 
 def read_text(path):
     try:
@@ -623,6 +665,7 @@ def run(args, directory):
     if config:
         try:
             rows += ssh_rows(config, env, host)
+            rows += firewall_rows(config, host)
             probe = probe_host_name(config, env)
             if probe == host:
                 rows += probe_checks(config, env, host)
@@ -655,6 +698,7 @@ def run(args, directory):
         temp = state_file.with_suffix(".tmp")
         temp.write_text(json.dumps(state, indent=1))
         temp.replace(state_file)
+        heartbeat(env.get("HEARTBEAT_URL"))
     return 0
 
 

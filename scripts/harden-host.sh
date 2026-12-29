@@ -1,6 +1,6 @@
 #!/bin/sh
 # Host hardening for a headless Pi: NTP, hardware watchdog check, log2ram,
-# kernel panic reboot and the self-heal timer.
+# automatic security updates, kernel panic reboot and the self-heal timer.
 # Idempotent. Run on the Pi as the login user (uses sudo). Reboot afterwards
 # so log2ram takes over /var/log.
 
@@ -71,6 +71,22 @@ Storage=persistent
 EOF
 sudo systemctl restart systemd-journald
 
+# --- Security updates --------------------------------------------------------
+# Debian's unattended-upgrades, with its default origins (security and point
+# releases). It never reboots on its own. Docker is left to a person, since an
+# upgrade restarts every container. Tailscale updates itself.
+if ! dpkg -s unattended-upgrades > /dev/null 2>&1; then
+  sudo apt-get -o DPkg::Lock::Timeout=300 update
+  sudo apt-get -o DPkg::Lock::Timeout=300 install -y unattended-upgrades
+fi
+sudo tee /etc/apt/apt.conf.d/20auto-upgrades > /dev/null <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+EOF
+if command -v tailscale > /dev/null 2>&1; then
+  sudo tailscale set --auto-update || echo "Warning: could not turn on Tailscale auto-update" >&2
+fi
+
 # --- Self-healing ------------------------------------------------------------
 # scripts/self-heal.sh runs every minute as root: bounces the NIC, restarts
 # tailscaled and unhealthy containers, and reboots as a last resort. It is
@@ -118,4 +134,5 @@ else
   echo "Watchdog: /dev/watchdog missing; the kernel has no watchdog device on this host" >&2
 fi
 echo "Self-heal: $(systemctl is-active centcom-self-heal.timer); events in /var/lib/centcom-selfheal/events.log"
+echo "Updates:  unattended-upgrades on (no automatic reboot)"
 echo "log2ram:  SIZE=$LOG2RAM_SIZE (active after reboot; check with 'df -h /var/log')"

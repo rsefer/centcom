@@ -7,7 +7,7 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: ghcr.io/karakeep-app/karakeep:release
+    image: ghcr.io/karakeep-app/karakeep:0.36.0
     container_name: karakeep
     networks:
       - caddy_net

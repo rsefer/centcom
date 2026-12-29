@@ -16,6 +16,7 @@ running container image IDs, then reports drift:
   not notice this)
 * services that are missing, stopped, or no longer in the config
 * the same image reference resolving to different registry digests per host
+* an installed self-heal script that differs from the checkout (make harden)
 """
 
 import importlib.util
@@ -42,6 +43,10 @@ echo "head|$(git rev-parse HEAD 2>/dev/null)"
 echo "branch|$(git branch --show-current 2>/dev/null)"
 echo "dirty|$(git status --porcelain --untracked-files=normal 2>/dev/null | wc -l | tr -d ' ')"
 if [ -L compose.yaml ]; then echo "symlink|$(readlink compose.yaml)"; else echo "symlink|-"; fi
+installed=/usr/local/sbin/centcom-self-heal
+if [ ! -e "$installed" ]; then echo "selfheal|missing"
+elif cmp -s scripts/self-heal.sh "$installed"; then echo "selfheal|current"
+else echo "selfheal|outdated"; fi
 errors=$(mktemp)
 if hashes=$(docker compose config --hash '*' 2>"$errors"); then
 	echo "$hashes" | while read -r service hash; do
@@ -69,7 +74,7 @@ def parse(output):
     for line in output.splitlines():
         kind, _, rest = line.partition("|")
         fields = rest.split("|")
-        if kind in ("head", "branch", "symlink") and len(fields) == 1:
+        if kind in ("head", "branch", "symlink", "selfheal") and len(fields) == 1:
             report[kind] = fields[0]
         elif kind == "dirty" and len(fields) == 1 and fields[0].isdigit():
             report["dirty"] = int(fields[0])
@@ -116,6 +121,11 @@ def analyze(reports, expected_head=None, branch="main", expected_links=None):
         link = expected_links.get(host)
         if link and report.get("symlink") != link:
             problems.append(f"{host}: compose.yaml -> {report.get('symlink')}, expected {link}")
+
+        if report.get("selfheal") == "missing":
+            problems.append(f"{host}: self-heal is not installed (run make harden on it)")
+        elif report.get("selfheal") == "outdated":
+            problems.append(f"{host}: the installed self-heal script is out of date (run make harden on it)")
 
         containers = {c["service"]: c for c in report["containers"]}
         flagged = set()

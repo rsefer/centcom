@@ -26,6 +26,10 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Ref BucketName
+      # The backup key can overwrite objects but not delete versions, so an overwritten
+      # backup stays recoverable with admin credentials.
+      VersioningConfiguration:
+        Status: Enabled
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -41,6 +45,8 @@ Resources:
             Status: Enabled
             Prefix: !Sub '${BackupPrefix}/'
             ExpirationInDays: !Ref ExpirationDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
           - Id: AbortIncompleteUploads
             Status: Enabled
             AbortIncompleteMultipartUpload:

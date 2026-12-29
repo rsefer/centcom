@@ -3,7 +3,7 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: freshrss/freshrss:latest
+    image: freshrss/freshrss:1.31.1
     container_name: rss
     environment:
       - TZ=America/Chicago

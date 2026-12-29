@@ -11,6 +11,9 @@ export function dnsSummary(status) {
 		return null;
 	}
 	const reporting = status.hosts.filter(({ data }) => data?.dns);
+	if (reporting.length === 0 && status.hosts.some(({ pending }) => pending)) {
+		return null;
+	}
 	const resolvers = RESOLVERS.map(({ key, name }) => {
 		const results = reporting.map(({ host, data }) => ({ host, result: data.dns[key] })).filter(({ result }) => result);
 		if (results.length === 0) {

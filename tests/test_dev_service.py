@@ -99,6 +99,15 @@ class DevIsolationTests(unittest.TestCase):
                 with self.subTest(file=path.name):
                     self.assertIn(f"com.docker.network.bridge.name: {bridge}", text)
 
+    def test_openclaw_is_filtered_and_may_reach_only_the_proxies_privately(self):
+        bridge = re.search(r"(?m)^CLAW_BRIDGE=(\S+)$", FIREWALL).group(1)
+        for path in [ROOT / "services/openclaw/compose.yaml", ROOT / "docker-compose.westcom.yml"]:
+            self.assertIn(f"com.docker.network.bridge.name: {bridge}", path.read_text(), path.name)
+        allow = FIREWALL.index('-p tcp -d "$ip" --dport 443 -j RETURN')
+        self.assertLess(allow, FIREWALL.index('-A "$CLAW_FORWARD_CHAIN" -d "$range" -j REJECT'))
+        self.assertIn('-A "$CLAW_INPUT_CHAIN" -j DROP', FIREWALL)
+        self.assertIn("'dev|openclaw'", RELOAD)
+
     def test_the_firewall_blocks_the_tailnet_the_lan_and_the_host(self):
         blocked = re.search(r'(?m)^BLOCKED="([^"]+)"$', FIREWALL).group(1).split()
         for cidr in ("100.64.0.0/10", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"):

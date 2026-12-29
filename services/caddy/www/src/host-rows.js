@@ -63,11 +63,12 @@ export function hostRows(data, now = Date.now()) {
 	return rows;
 }
 
-// Counts what is wrong, and what could not be told, across the page. `ready` is false until both checks have answered once.
+// Counts what is wrong, and what could not be told, across the page. `ready` is false until every check has answered once.
 export function problemCount(status, applicationStatus, services, now = Date.now()) {
 	let problems = 0;
 	let unknown = 0;
-	for (const { error, data } of status?.hosts ?? []) {
+	const hosts = status?.hosts ?? [];
+	for (const { error, data } of hosts.filter(({ pending }) => !pending)) {
 		const rows = error ? [] : hostRows(data, now);
 		problems += error ? 1 : rows.filter(({ state }) => state === 'bad').length;
 		unknown += rows.filter(({ state }) => state === 'unknown').length;
@@ -78,5 +79,5 @@ export function problemCount(status, applicationStatus, services, now = Date.now
 		problems += services.filter((service) => applicationStatus.applications[service]?.ok === false).length;
 		unknown += services.filter((service) => !applicationStatus.applications[service]).length;
 	}
-	return { problems, unknown, ready: Boolean(status && applicationStatus) };
+	return { problems, unknown, ready: Boolean(status && applicationStatus) && !hosts.some(({ pending }) => pending) };
 }

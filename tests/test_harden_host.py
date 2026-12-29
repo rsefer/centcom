@@ -20,6 +20,12 @@ class HardenHostTests(unittest.TestCase):
         for expected in ("centcom-self-heal.timer", "self-heal.sh", "kernel.panic = 10"):
             self.assertIn(expected, text)
 
+    def test_turns_on_security_updates_without_automatic_reboot(self):
+        text = SCRIPT.read_text()
+        for expected in ("install -y unattended-upgrades", 'APT::Periodic::Unattended-Upgrade "1";'):
+            self.assertIn(expected, text)
+        self.assertNotIn("Automatic-Reboot", text)
+
 
 if __name__ == "__main__":
     unittest.main()

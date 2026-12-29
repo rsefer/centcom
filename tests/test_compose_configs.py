@@ -21,6 +21,8 @@ SKIP = shutil.ignore_patterns(".git", ".env", "node_modules", "dist", "data", "e
 PRIVATE_NETWORKS = {
     # Published on its own port; the proxied apps have no business reaching it.
     "timemachine": {"default"},
+    # Its egress is filtered by bridge (scripts/dev-firewall.sh).
+    "openclaw": {"claw_net"},
     "doop": {"caddy_net", "doop_net"},
     "doop-db": {"doop_net"},
     "nutrition": {"caddy_net", "nutrition_net"},
@@ -248,7 +250,7 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertEqual(mounts["/var/www/FreshRSS/data"], str(ROOT / "data"))
         self.assertEqual(mounts["/var/www/FreshRSS/extensions"], str(ROOT / "extensions"))
         mcp = services["opengym-mcp"]
-        self.assertEqual(mcp["image"], "ghcr.io/duartesantos8/opengym-mcp:latest")
+        self.assertRegex(mcp["image"], r"^ghcr\.io/duartesantos8/opengym-mcp:\d")
         self.assertNotIn("ports", mcp)
         self.assertEqual(services["opengym-app"]["environment"]["MCP_BACKEND"], "opengym-mcp")
         status = services["status-agent"]

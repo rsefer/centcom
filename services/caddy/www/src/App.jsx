@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { dnsSummary } from './dns-status.js';
 import { hostRows, problemCount } from './host-rows.js';
 import { serviceDot } from './service-dot.js';
@@ -85,48 +85,53 @@ async function fetchApplications() {
 	}
 }
 
-function useHostStatus() {
-	const [result, setResult] = useState(null);
-
+// Runs `refresh` now, every 30 seconds while the page is visible, and when it becomes visible again.
+function usePolling(refresh) {
 	useEffect(() => {
 		let active = true;
-		async function refresh() {
-			const hosts = await Promise.all(STATUS_HOSTS.map(fetchHostStatus));
-			if (active) {
-				setResult({
-					hosts,
-					checkedAt: new Date(),
-				});
+		function run() {
+			if (document.visibilityState !== 'hidden') {
+				refresh(() => active);
 			}
 		}
-		refresh();
-		const timer = setInterval(refresh, 30000);
+		run();
+		const timer = setInterval(run, 30000);
+		document.addEventListener('visibilitychange', run);
 		return () => {
 			active = false;
 			clearInterval(timer);
+			document.removeEventListener('visibilitychange', run);
 		};
-	}, []);
+	}, [refresh]);
+}
+
+// Each host is shown as soon as it answers, keeping its last answer while it is checked again.
+function useHostStatus() {
+	const [result, setResult] = useState(() => ({ hosts: STATUS_HOSTS.map((host) => ({ host, pending: true })) }));
+
+	usePolling(useCallback(async (active) => {
+		await Promise.all(STATUS_HOSTS.map(async (host) => {
+			const next = await fetchHostStatus(host);
+			if (active()) {
+				setResult((previous) => ({ ...previous, hosts: previous.hosts.map((entry) => (entry.host === host ? next : entry)) }));
+			}
+		}));
+		if (active()) {
+			setResult((previous) => ({ ...previous, checkedAt: new Date() }));
+		}
+	}, []));
 
 	return result;
 }
 
 function useApplicationStatus() {
 	const [result, setResult] = useState(null);
-	useEffect(() => {
-		let active = true;
-		async function refresh() {
-			const next = await fetchApplications();
-			if (active) {
-				setResult({ ...next, checkedAt: new Date() });
-			}
+	usePolling(useCallback(async (active) => {
+		const next = await fetchApplications();
+		if (active()) {
+			setResult({ ...next, checkedAt: new Date() });
 		}
-		refresh();
-		const timer = setInterval(refresh, 30000);
-		return () => {
-			active = false;
-			clearInterval(timer);
-		};
-	}, []);
+	}, []));
 	return result;
 }
 
@@ -198,16 +203,16 @@ function HostDetails({ rows }) {
 	);
 }
 
-function StatusCard({ host, data, error }) {
-	const rows = error ? [] : hostRows(data);
+function StatusCard({ host, data, error, pending }) {
+	const rows = error || pending ? [] : hostRows(data);
 	return (
 		<Card size="1">
 			<Flex direction={{ initial: 'column', md: 'row' }} gap="3">
 				<Flex className="status-host" direction={{ initial: 'row', md: 'column' }} justify={{ initial: 'between', md: 'start' }} align={{ initial: 'center', md: 'start' }} gap="2">
 					<Heading as="h3" size="3">{host}</Heading>
-					<Badge color={error ? 'red' : 'green'}>{error ? 'Unreachable' : 'Reachable'}</Badge>
+					<Badge color={pending ? 'gray' : error ? 'red' : 'green'}>{pending ? 'Checking' : error ? 'Unreachable' : 'Reachable'}</Badge>
 				</Flex>
-				{error ? (
+				{pending ? null : error ? (
 					<Text as="p" size="2" color="gray">Status unavailable: {error}</Text>
 				) : (
 					<div className="status-checks">
@@ -221,7 +226,7 @@ function StatusCard({ host, data, error }) {
 					</div>
 				)}
 			</Flex>
-			{!error && <HostDetails rows={rows} />}
+			{rows.length > 0 && <HostDetails rows={rows} />}
 		</Card>
 	);
 }
@@ -245,7 +250,7 @@ function OperationalStatus({ status, applicationStatus }) {
 					<Badge color={problems ? 'red' : !ready || unknown ? 'gray' : 'green'} size="2">
 						{!ready && problems === 0 ? 'Checking' : problems ? `${problems} ${problems === 1 ? 'problem' : 'problems'}` : unknown ? `${unknown} unknown` : 'All normal'}
 					</Badge>
-					<Checked at={status?.checkedAt} pending="Checking hosts..." />
+					<Checked at={status.checkedAt} pending="Checking hosts..." />
 				</Flex>
 				<Flex gap="4">
 					<Link href="/" size="2">Back to services</Link>
@@ -253,11 +258,9 @@ function OperationalStatus({ status, applicationStatus }) {
 				</Flex>
 			</Flex>
 
-			{status && (
-				<Grid columns="1" gap="2">
-					{status.hosts.map((host) => <StatusCard key={host.host} {...host} />)}
-				</Grid>
-			)}
+			<Grid columns="1" gap="2">
+				{status.hosts.map((host) => <StatusCard key={host.host} {...host} />)}
+			</Grid>
 
 			<Flex justify="between" align="baseline" gap="2" mt="6" mb="2">
 				<Heading as="h3" size="4">Applications</Heading>
@@ -348,7 +351,7 @@ function DnsStrip({ status }) {
 	);
 }
 
-function ServiceCard({ item, summary, applicationStatus }) {
+function ServiceCard({ item, summary, hasProblems, applicationStatus }) {
 	const dot = serviceDot(applicationStatus, item.service);
 	return (
 		<Card asChild size="2">
@@ -358,7 +361,7 @@ function ServiceCard({ item, summary, applicationStatus }) {
 						<ServiceIcon icon={item.icon} title={item.title} />
 						<Flex direction="column" gap="1">
 							<Text size="3" weight="medium">{item.title}</Text>
-							{item.status && <Text size="2" color="gray">{summary}</Text>}
+							{item.status && <Text size="2" color={hasProblems ? 'red' : 'gray'}>{summary}</Text>}
 						</Flex>
 					</Flex>
 					{dot && <StatusDot {...dot} />}
@@ -370,6 +373,7 @@ function ServiceCard({ item, summary, applicationStatus }) {
 
 function CommandPalette({ open, onOpenChange }) {
 	const [query, setQuery] = useState('');
+	const [selected, setSelected] = useState(0);
 
 	const matches = useMemo(() => {
 		const q = query.trim().toLowerCase();
@@ -380,14 +384,24 @@ function CommandPalette({ open, onOpenChange }) {
 	function handleOpenChange(nextOpen) {
 		if (!nextOpen) {
 			setQuery('');
+			setSelected(0);
 		}
 		onOpenChange(nextOpen);
 	}
 
 	function handleSearchKeyDown(event) {
-		if (event.key === 'Enter' && matches.length > 0) {
+		if (matches.length === 0) {
+			return;
+		}
+		const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+		if (step) {
 			event.preventDefault();
-			window.location.assign(serviceHref(matches[0]));
+			const next = (selected + step + matches.length) % matches.length;
+			setSelected(next);
+			document.getElementById(`palette-option-${next}`)?.scrollIntoView({ block: 'nearest' });
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			window.location.assign(serviceHref(matches[selected]));
 		}
 	}
 
@@ -399,19 +413,30 @@ function CommandPalette({ open, onOpenChange }) {
 					placeholder="Search services..."
 					autoFocus
 					value={query}
-					onChange={(event) => setQuery(event.target.value)}
+					onChange={(event) => {
+						setQuery(event.target.value);
+						setSelected(0);
+					}}
 					onKeyDown={handleSearchKeyDown}
 					aria-label="Search services"
+					role="combobox"
+					aria-expanded={matches.length > 0}
+					aria-controls="palette-options"
+					aria-activedescendant={matches.length > 0 ? `palette-option-${selected}` : undefined}
 				/>
-				<Flex direction="column" gap="1" mt="3" style={{ maxHeight: '18rem', overflowY: 'auto' }}>
-					{matches.map((item) => (
+				<Flex id="palette-options" role="listbox" direction="column" gap="1" mt="3" style={{ maxHeight: '18rem', overflowY: 'auto' }}>
+					{matches.map((item, index) => (
 						<Link
 							key={item.title}
+							id={`palette-option-${index}`}
+							role="option"
+							aria-selected={index === selected}
+							onMouseMove={() => setSelected(index)}
 							href={serviceHref(item)}
 							size="3"
 							color="gray"
 							highContrast
-							style={{ padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-3)' }}
+							style={{ padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-3)', background: index === selected ? 'var(--accent-a4)' : undefined }}
 						>
 							{item.title}
 						</Link>
@@ -426,7 +451,7 @@ function CommandPalette({ open, onOpenChange }) {
 					</Text>
 				</VisuallyHidden>
 				<Text as="p" size="1" color="gray" mt="3">
-					Press <Kbd>Enter</Kbd> to open the first match. Press <Kbd>Esc</Kbd> to close.
+					Press <Kbd>Enter</Kbd> to open. Press <Kbd>Esc</Kbd> to close.
 				</Text>
 			</Dialog.Content>
 		</Dialog.Root>
@@ -440,6 +465,7 @@ export default function App() {
 	const status = useHostStatus();
 	const applicationStatus = useApplicationStatus();
 	const summary = statusSummary(status, applicationStatus, STATUS_SERVICES);
+	const hasProblems = problemCount(status, applicationStatus, STATUS_SERVICES).problems > 0;
 
 	useEffect(() => {
 		function handleKeyDown(event) {
@@ -473,14 +499,14 @@ export default function App() {
 									<Heading as="h2" size="1" color="gray" mb="3" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>{title}</Heading>
 									<Grid className="service-grid" columns={{ initial: '1', sm: '2', md: '3' }} gap="3">
 										{items.map((item) => (
-											<ServiceCard key={item.title} item={item} summary={summary} applicationStatus={applicationStatus} />
+											<ServiceCard key={item.title} item={item} summary={summary} hasProblems={hasProblems} applicationStatus={applicationStatus} />
 										))}
 									</Grid>
 								</Fragment>
 							))}
 						</>
 					)}
-					<Flex justify="center" mt="6">
+					<Flex className="search-hint" justify="center" mt="6">
 						<Text size="2" color="gray">
 							Press <Kbd>⌘K</Kbd> to search services
 						</Text>

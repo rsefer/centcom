@@ -6,12 +6,14 @@ images of the running centcom containers and asks the image's registry which
 digest the tag points at now. Two kinds of lag are reported:
 
 * a newer build of the same tag exists (floating tags such as `latest`, and
-  rebuilt base images such as `postgres:17-alpine`): `make deploy` pulls it
+  rebuilt base images such as `postgres:17-alpine`): `make deploy` pulls it.
+  A tag pinned by digest (golink) is compared too; edit the digest to take it
 * a newer upstream release than the pinned version, for the images listed in
-  UPSTREAM below (looked up from GitHub releases): bump the pin by hand
+  UPSTREAM below (looked up from GitHub releases): bump the pin
+* a newer release than a version pinned in a Dockerfile (PINS below): edit it
 
-Images built on the host (named centcom/... or centcom-...: Caddy, Doop) have no
-registry, so only the upstream check applies to them. An unreachable registry or GitHub is reported
+Images built on the host (named centcom/... or centcom-...: Caddy, Doop, OpenClaw)
+have no registry, so only the release checks apply to them. An unreachable registry or GitHub is reported
 as "could not check", not as a problem. Set GITHUB_TOKEN to raise GitHub's
 60 requests an hour limit. Exits 1 when something is behind.
 
@@ -53,14 +55,34 @@ UPSTREAM = {
     "vaultwarden/server": ("dani-garcia/vaultwarden", r"^(\d.*)$"),
     "ghcr.io/lovelaze/nebula-sync": ("lovelaze/nebula-sync", r"^v(\d.*)$"),
     "ghcr.io/duartesantos8/opennutrition": ("DuarteSantos8/openNutrition", r"^v(\d.*)$"),
+    "ghcr.io/duartesantos8/opengym-api": ("DuarteSantos8/openGym", r"^v(\d.*)$"),
+    "ghcr.io/duartesantos8/opengym-web": ("DuarteSantos8/openGym", r"^v(\d.*)$"),
+    "ghcr.io/duartesantos8/opengym-mcp": ("DuarteSantos8/openGym", r"^v(\d.*)$"),
+    "ghcr.io/karakeep-app/karakeep": ("karakeep-app/karakeep", r"^v(\d.*)$"),
+    "henrygd/beszel": ("henrygd/beszel", r"^v(\d.*)$"),
+    "henrygd/beszel-agent": ("henrygd/beszel", r"^v(\d.*)$"),
+    "pihole/pihole": ("pi-hole/docker-pi-hole", r"^(\d{4}\..+)$"),
+    "freshrss/freshrss": ("FreshRSS/FreshRSS", r"^(\d.*)$"),
 }
+
+# Versions pinned inside a Dockerfile, which no image tag shows: (name in the report, image
+# that carries it, Dockerfile, pattern finding the pin, GitHub repository, release tag pattern).
+PINS = (
+    ("openclaw", "centcom-openclaw", "services/openclaw/Dockerfile",
+     r"ghcr\.io/openclaw/openclaw:([\d.]+)", "openclaw/openclaw", r"^v(\d[\d.]*)$"),
+    ("claude-code (OpenClaw)", "centcom-openclaw", "services/openclaw/Dockerfile",
+     r"claude-code@([\d.]+)", "anthropics/claude-code", r"^v(\d[\d.]*)$"),
+    ("caddy-dns/route53", "centcom/caddy-route53", "services/caddy/Dockerfile",
+     r"caddy-dns/route53@v([\d.]+)", "caddy-dns/route53", r"^v(\d[\d.]*)$"),
+)
 
 STATUS_IMAGE = "python:3.13-alpine"   # already pulled for the status agent
 
 # Images the stack builds itself (centcom/caddy-route53, centcom-doop) have no registry.
 BUILT_ON_HOST = ("centcom/", "centcom-")
 
-VERSION = re.compile(r"\d+(?:\.\d+)*(?:-[0-9A-Za-z.]+)?")
+# "-alpine" names a variant of a release, not a prerelease of it.
+VERSION = re.compile(r"\d+(?:\.\d+)*(?:-(?!alpine)[0-9A-Za-z.]+)?")
 
 REMOTE = r"""
 set -u
@@ -68,7 +90,7 @@ ids=$(docker ps -q --filter label=com.docker.compose.project=centcom 2>/dev/null
 if [ -z "$ids" ]; then echo "error|no running centcom containers"; exit 0; fi
 docker inspect --format '{{.Config.Image}}' $ids </dev/null | sort -u | while read -r ref; do
 	local_digests=$(docker image inspect --format '{{range .RepoDigests}}{{.}},{{end}}' "$ref" </dev/null 2>/dev/null || true)
-	remote=$(timeout 60 docker buildx imagetools inspect "$ref" </dev/null 2>/dev/null | awk '/^Digest:/ { print $2; exit }')
+	remote=$(timeout 60 docker buildx imagetools inspect "${ref%@*}" </dev/null 2>/dev/null | awk '/^Digest:/ { print $2; exit }')
 	echo "image|$ref|$local_digests|$remote"
 done
 """
@@ -123,6 +145,26 @@ def latest_release(releases, pattern, allow_prerelease):
     return None
 
 
+def dockerfile_pins(refs, root=None):
+    """(name, version, repository, release pattern) for each PINS entry whose image is in refs."""
+    found = []
+    for name, image, dockerfile, pattern, repo, release in PINS:
+        if any(split_ref(ref)[0] == image for ref in refs):
+            match = re.search(pattern, ((root or ROOT) / dockerfile).read_text())
+            found.append((name, match[1] if match else None, repo, release))
+    return found
+
+
+def upstream_pins(refs):
+    """Every pinned version among these images that has a release feed to compare with."""
+    found = []
+    for ref in sorted(refs):
+        name, version = pinned_version(ref)
+        if name in UPSTREAM and version:
+            found.append((name, version, *UPSTREAM[name]))
+    return found + dockerfile_pins(refs)
+
+
 def fetch_releases(repo):
     request = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/releases?per_page=30",
@@ -153,15 +195,19 @@ def analyze(reports, releases):
                 if not image["remote"]:
                     unchecked.append(f"{host}: {ref} (registry did not answer)")
                 elif image["remote"] not in image["local"]:
-                    builds.append(f"{host}: {ref} has a newer build in its registry")
-            name, version = pinned_version(ref)
-            if name not in UPSTREAM or not version or (name, version) in seen:
-                continue
-            seen.add((name, version))
-            repo, pattern = UPSTREAM[name]
-            if releases.get(repo) is None:
-                unchecked.append(f"{name}: GitHub releases for {repo} not available")
-                continue
+                    name, _, digest = ref.partition("@")
+                    note = " (pinned by digest: edit it)" if digest else ""
+                    builds.append(f"{host}: {name} has a newer build in its registry{note}")
+    images = {ref for report in reports.values() for ref in report.get("images", {})}
+    for name, version, repo, pattern in upstream_pins(images):
+        if (name, version) in seen:
+            continue
+        seen.add((name, version))
+        if version is None:
+            unchecked.append(f"{name}: its pinned version was not found in the Dockerfile")
+        elif releases.get(repo) is None:
+            unchecked.append(f"{name}: GitHub releases for {repo} not available")
+        else:
             latest = latest_release(releases[repo], pattern, allow_prerelease="-" in version)
             if latest is None:
                 unchecked.append(f"{name}: no release of {repo} matches {pattern}")
@@ -342,10 +388,8 @@ def main(argv):
             reports[host] = collect(hosts, host, target)
 
     releases = {}
-    for ref in {ref for r in reports.values() for ref in r.get("images", {})}:
-        name, version = pinned_version(ref)
-        if name in UPSTREAM and version and UPSTREAM[name][0] not in releases:
-            repo = UPSTREAM[name][0]
+    for _, _, repo, _ in upstream_pins({ref for r in reports.values() for ref in r.get("images", {})}):
+        if repo not in releases:
             print(f"Checking releases of {repo}", file=sys.stderr)
             try:
                 releases[repo] = fetch_releases(repo)

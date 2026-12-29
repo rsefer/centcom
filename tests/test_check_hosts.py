@@ -51,6 +51,13 @@ class CheckHostsTests(unittest.TestCase):
         links = {h: f"docker-compose.{h}.yml" for h in reports}
         self.assertEqual(self.analyze(reports, expected_head=HEAD, expected_links=links), [])
 
+    def test_an_outdated_or_missing_self_heal_install_is_reported(self):
+        self.assertEqual(hosts.parse("selfheal|outdated\n")["selfheal"], "outdated")
+        for state, text in (("outdated", "out of date"), ("missing", "not installed")):
+            problems = self.analyze({"eastcom": report(selfheal=state)})
+            self.assertTrue(any(text in p and "make harden" in p for p in problems), problems)
+        self.assertEqual(self.analyze({"eastcom": report(selfheal="current")}), [])
+
     def test_hosts_on_different_commits(self):
         reports = {"eastcom": report(), "northcom": report(head="b" * 40)}
         problems = self.analyze(reports)

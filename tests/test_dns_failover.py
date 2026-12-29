@@ -84,7 +84,16 @@ class ManualHold(unittest.TestCase):
         self.assertEqual(state["manual_off_until"], self.NOW + 6 * 3600)
         self.assertEqual(self.hold(state, False, now=self.NOW + 3600), (True, None))
         self.assertEqual(self.hold(state, False, now=self.NOW + 6 * 3600), (False, None))
+        # Still released on the next run if turning it back on failed.
+        self.assertEqual(self.hold(state, False, now=self.NOW + 6 * 3600 + 60), (False, None))
+        self.assertEqual(self.hold(state, True), (False, None))
         self.assertNotIn("manual_off_until", state)
+
+    def test_override_seen_on_forgets_that_the_script_turned_it_off(self):
+        state = {"script_disabled": True}
+        self.hold(state, True)
+        self.assertNotIn("script_disabled", state)
+        self.assertTrue(self.hold(state, False)[0])  # the next OFF was made by hand
 
     def test_off_set_by_the_script_is_not_held(self):
         state = {"script_disabled": True}

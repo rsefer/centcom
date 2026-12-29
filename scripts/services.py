@@ -305,12 +305,12 @@ def checks(config, kind):
 
 def agent_binding(config, host, lines):
     """The Beszel agent, with the host's extra drives and SMART devices."""
-    lines.extend(["  beszel-agent:", "    extends:",
-                  "      file: ../../beszel/compose.yaml", "      service: beszel-agent"])
     devices = config.get("smart", {}).get(host, [])
+    # Only the alpine image ships smartctl.
+    base = "agent-alpine" if devices else "compose"
+    lines.extend(["  beszel-agent:", "    extends:",
+                  f"      file: ../../beszel/{base}.yaml", "      service: beszel-agent"])
     if devices:
-        # Only the alpine image ships smartctl.
-        lines.append("    image: henrygd/beszel-agent:alpine")
         lines.append("    devices:")
         lines.extend(f"      - {json.dumps(f'{device}:{device}')}" for device in devices)
         lines.extend(["    cap_add:", "      - SYS_RAWIO", "      - SYS_ADMIN"])

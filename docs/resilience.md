@@ -51,6 +51,10 @@ does these things:
   reports it and removes the ineffective 15 s drop-in an earlier version wrote.
   Where that file is missing (Debian on a PC), it writes
   `90-centcom-watchdog.conf` with the same timeouts.
+- Turns on Debian's `unattended-upgrades` for security and point releases, and
+  Tailscale's auto-update. Nothing reboots on its own, so a new kernel waits for
+  the next restart. Docker (an upgrade restarts every container) and Raspberry Pi's
+  own repository are left to you.
 - Installs log2ram from the azlux repository with `SIZE=128M` (override with
   `LOG2RAM_SIZE=`). It keeps `/var/log` in RAM and flushes it hourly and at
   shutdown; a power loss loses up to an hour of host logs.
@@ -104,17 +108,18 @@ them, nothing is sent and nothing fails.
 | Vaultwarden backup overdue | `alert-watch.py`, on the Vaultwarden host | Once `VAULTWARDEN_AGE_RECIPIENT` is set, the last encrypted backup is over 48 hours old; a failed run also emails from the script |
 | Off-site backup missing | `alert-watch.py`, on each host with `BACKUP_S3_BUCKET` | The newest backup directory listed in the bucket is over 48 hours old, or the bucket cannot be listed for 15 minutes. The listing runs at most every 6 hours |
 | SSH server down (`dev`) | `alert-watch.py`, on the host that runs it | No SSH banner for 15 minutes; see [Status](dev.md#status) |
+| Agent egress firewall not active | `alert-watch.py`, on the hosts running `dev` or OpenClaw | `dev-firewall.sh check` fails for 15 minutes: the unit is stopped or was installed from older rules |
 | Self-heal gave up | `alert-watch.py`, on each host | The newest self-heal event is "reboot suppressed" (the dashboard's "Needs attention") |
 | Standby proxy failing | `alert-watch.py`, on the probe host | `check-proxy.sh` against the standby proxy's Tailscale IP fails for 15 minutes, so failover to it would not work |
 | Standby proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the standby serves has under 14 days left (Caddy should renew at 30) |
 | Primary proxy certificate expiring | `alert-watch.py`, on the probe host | The certificate the primary serves has under 14 days left, so Caddy's renewal has been failing for about two weeks. An unreachable or broken primary is reported as a host or application down instead |
 | Restore drill failed | `restore-drill.py`, on the host | Immediately, with each failing archive; see [Restore drill](backups.md#restore-drill) |
 | DNS failover not running | `alert-watch.py`, on the probe host | `dns-failover.py` has not completed a run (each completed run rewrites `/var/lib/centcom-dns-failover/state.json`) for 10 minutes: the timer stopped, runs are failing, or the host's Tailscale is down. Skipped where the timer was never installed |
-| Wrong boot disk | `alert-watch.py`, on the probe host (and eastcom for that host) | A host in `services.toml` `[root_disk]` runs from another disk, such as an SD card with an old copy, or its status agent is too old to say, for 15 minutes; repeats after 6 hours |
+| Wrong boot disk | `alert-watch.py`, on the probe host (and westcom for that host) | A host in `services.toml` `[root_disk]` runs from another disk, such as an SD card with an old copy, or its status agent is too old to say, for 15 minutes; repeats after 6 hours |
 | Disk nearly full | `alert-watch.py`, on each host | A filesystem holding `/`, `/var/lib/docker` or `~/centcom-backups` is at 85% or more for 15 minutes; it clears below 80% |
 | Restore drill overdue | `alert-watch.py`, on each host | No passing drill in `~/centcom-backups/.last-drill` for 45 days |
 | Images behind | `check-images.py`, weekly from cron on each host, one email for all hosts | A container's tag has a newer build in its registry, or a pinned image is behind its newest upstream release; see [Checking for outdated images](deploying.md#checking-for-outdated-images). Reports only, never deploys |
-| Host or application down | `alert-watch.py`, on one host (and eastcom for that host) | Still failing after 3 runs (15 minutes) |
+| Host or application down | `alert-watch.py`, on one host (and westcom for that host) | Still failing after 3 runs (15 minutes) |
 
 `alert-watch.py` runs from cron every 5 minutes on every host; `setup-cron.sh`
 (and so `make deploy`) installs it and it logs to `~/centcom/alert-watch.log`.
@@ -132,7 +137,7 @@ the same rule as the dashboard: redirects and authentication challenges count as
 up. It also probes the standby proxy directly, because the standby serves no traffic
 until failover and a stale certificate or broken config there would otherwise only
 show up when it is needed. That host cannot report its own failure, so the last other host in
-`services.toml` (eastcom) checks that one host's status agent and nothing else,
+`services.toml` (westcom) checks that one host's status agent and nothing else,
 with the same 15-minute rule, and emails when it goes quiet. This is an alert
 only: DNS failover and proxy failover run on that host and stop while it is down,
 and nothing else takes them over.
@@ -140,6 +145,11 @@ and nothing else takes them over.
 Email comes from the hosts, so it cannot report a host that has lost its network
 or power. Self-heal's "reboot suppressed" usually means the network is down, so
 that email arrives once the connection returns.
+
+To hear about that from outside, create a check with a dead-man's-switch service
+(such as healthchecks.io) with a 5-minute period and 15-minute grace, then run
+`make env-set KEY=HEARTBEAT_URL HOST=all` and paste its ping URL. Every
+`alert-watch.py` run requests it, so it goes quiet only when no host can reach it.
 
 ## Power outage recovery
 - `scripts/setup-cron.sh` installs an `@reboot` cron job that runs `scripts/boot-recover.sh`.

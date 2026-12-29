@@ -1,12 +1,15 @@
 # OpenClaw (https://docs.openclaw.ai): the always-on assistant, reached through Caddy. Its
 # settings, memory, service logins and the Claude login all live in openclaw_home. Sign-in
 # needs the gateway token, and each new browser or app must also be approved
-# (docs/applications.md#openclaw). It is on the tailnet on purpose: its MCP servers are there.
+# (docs/applications.md#openclaw). It runs agents, so scripts/dev-firewall.sh limits its own
+# network to the public internet and the proxy hosts, where its MCP servers are.
 services:
   openclaw:
     extends:
       file: ../common/compose.yaml
-      service: networked-service
+      service: service-defaults
+    networks:
+      - claw_net
     build:
       context: .
     image: centcom-openclaw:local
@@ -38,5 +41,7 @@ volumes:
   openclaw_home:
 
 networks:
-  caddy_net:
-    external: true
+  claw_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: claw0

@@ -25,7 +25,8 @@ cut off from everything else here:
 - Only admins on the tailnet can reach ports 18092 (SSH, key only) and 18093 ([T3 Code](#t3-code),
   pairing required), and not the other hosts ([policy](networking.md)).
 
-The firewall is a systemd unit that reapplies the rules at boot and when Docker restarts.
+The firewall is a systemd unit that reapplies the rules at boot and when Docker restarts. The same script
+filters [OpenClaw](applications.md#openclaw), which may also reach the proxy hosts on port 443.
 You install it once by hand (it needs sudo, which a deploy does not have). `make reload`
 then checks it before it starts the stack and stops if it is missing or was installed from
 older rules, so a deploy never starts `dev` unfiltered. `tests/test_dev_service.py` fails if any of this is weakened.
@@ -35,8 +36,7 @@ token (below) and reach the internet. Give it only credentials you could lose.
 
 ## Setting it up
 
-1. Put your SSH public key in `.env` as `DEV_SSH_PUBLIC_KEYS` on the host that runs
-   it: the whole line of the key you use from your laptop (`cat ~/.ssh/id_ed25519.pub`), in
+1. Set `DEV_SSH_PUBLIC_KEYS` (`make env-set KEY=DEV_SSH_PUBLIC_KEYS HOST=westcom`): the whole line of the key you use from your laptop (`cat ~/.ssh/id_ed25519.pub`), in
    double quotes, and `|` between several keys. Optionally `DEV_GH_TOKEN`, a fine-grained GitHub token
    limited to the repositories it needs (contents read/write; leave `main` protected so it
    can only push branches). Limits and an optional Claude Code pin are in `.env.sample`.
@@ -85,7 +85,7 @@ Clones go under `~/work`. Run `git config --global user.name` and `user.email` o
   rebuilds only the layer for whichever changed; a deploy with nothing new leaves the
   running container alone. The last lookup is kept in `.dev-latest.env` on the host, so a
   deploy while the registry is unreachable builds the same versions again, and a rollback
-  reuses it. If a release breaks something, set `DEV_CLAUDE_CODE_VERSION=<version>` in `.env`
+  reuses it. If a release breaks something, set `DEV_CLAUDE_CODE_VERSION` with [`make env-set`](environment.md)
   to pin Claude Code (remove it to follow latest again). Claude Code's own auto-update is off,
   since the install is read-only for the `dev` user.
 - **A new release restarts `dev`.** The image is recreated, which ends tmux sessions. Rex's
@@ -122,8 +122,8 @@ that outlive your connection. It is optional: SSH and tmux work without it.
   there is no new port, and SSH's key login is what lets you in. A phone has no alias, so
   give it the full address: `ssh://dev@<tailscale ip>:18092`, with a key made in Rex's
   Settings > Remote Hosts and added to `DEV_SSH_PUBLIC_KEYS`.
-- **On the tailnet (optional), for the Rex apps' own pairing.** Set `DEV_REX_TAILSCALE=1` in
-  `.env` and the server joins the tailnet as `rex-dev`, at `https://rex-dev.<tailnet>.ts.net`.
+- **On the tailnet (optional), for the Rex apps' own pairing.** Set `DEV_REX_TAILSCALE=1` with
+  [`make env-set`](environment.md) and the server joins the tailnet as `rex-dev`, at `https://rex-dev.<tailnet>.ts.net`.
   Rex has no sign-in of its own, so anyone who reaches that node gets a shell in `dev`, and
   the node's login is saved in the volume where anything running in `dev` can read it. So it
   must enrol as `tag:dev`, which the policy lets only admins reach (tcp 443) and gives no
@@ -149,7 +149,7 @@ The container runs a [T3 Code](https://github.com/pingdotgg/t3code/blob/main/doc
 
 - **Use it from the app.** Over SSH, open **Settings > Environments > Add environment > SSH** and enter `dev`; it adopts the running server.
 - **Link it** (so your Mac's agents can delegate to `dev` and move threads there). First give the app a tailnet route: make a code with `ssh dev t3 pair`, then on `dev` in **Settings > Environments** choose **Add route** and enter `http://westcom.<tailnet>.ts.net:18093` and the code. Then use **Linked environments > Link**. Without that route the app only knows the container's internal address, which T3 Code refuses over plain HTTP. Use the full `.ts.net` name, not a short name or a `100.x` address. Leave **Also link dev back** off, since the firewall blocks the tailnet. The link is saved in `dev_home` and survives restarts, but expires after 30 days unused.
-- **Versions.** The server follows the latest release like Claude Code and Rex; set `DEV_T3_VERSION` in `.env` to pin it. Update it by deploying, not from the app.
+- **Versions.** The server follows the latest release like Claude Code and Rex; set `DEV_T3_VERSION` with [`make env-set`](environment.md) to pin it. Update it by deploying, not from the app.
 - **Restarts.** Recreating `dev` (a new release or a changed limit) stops running threads.
 - **Logs.** `~/.t3/userdata/logs` in the container. Its stdout is discarded because it prints a pairing link.
 
@@ -182,7 +182,7 @@ default. `pm agent install` needs systemd, so the entrypoint runs the agent inst
 
 1. On the new host, move the `dev` service, `dev_home` volume and `dev_net` network from
    `docker-compose.<old>.yml` to `docker-compose.<new>.yml`, using that host's
-   `TAILSCALE_IP_<NEW>` in the port line, move the `[[ssh.<old>]]` entry in `services.toml`, and set `DEV_SSH_PUBLIC_KEYS` in its `.env`.
+   `TAILSCALE_IP_<NEW>` in the port line, move the `[[ssh.<old>]]` entry in `services.toml`, and set `DEV_SSH_PUBLIC_KEYS` for it with `make env-set`.
 2. To keep the login, clones and host key, stop `dev` on the old host and copy the volume:
    `docker run --rm -v centcom_dev_home:/v alpine tar -C /v -c . | ssh <new> 'docker run --rm -i -v centcom_dev_home:/v alpine tar -C /v -x'`.
    Skipping this starts clean: sign in again and re-clone.

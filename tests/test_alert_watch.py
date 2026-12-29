@@ -309,6 +309,10 @@ class Probes(unittest.TestCase):
         self.assertIn("also runs DNS and proxy failover", rows[0]["detail"])
         self.assertIn("eastcom is the only one watching", rows[0]["detail"])
 
+    def test_with_four_hosts_the_last_one_watches(self):
+        config = dict(self.CONFIG, hosts=[*self.CONFIG["hosts"], "westcom"])
+        self.assertEqual(watch.watcher_host_name(config, {}), "westcom")
+
     def test_probe_rows_report_each_host_and_application(self):
         config = dict(self.CONFIG, services={
             "pihole": self.CONFIG["services"]["pihole"],
@@ -341,6 +345,31 @@ class SshRows(unittest.TestCase):
         self.assertEqual((up["active"], down["active"], down["confirm"]), (False, True, watch.PROBE_CONFIRM))
         self.assertIn("100.0.0.4:18092", down["detail"])
         self.assertEqual(watch.ssh_rows(self.CONFIG, values, "southcom"), [])
+
+
+class FirewallRows(unittest.TestCase):
+    CONFIG = {"ssh": {"westcom": [{"name": "dev"}]},
+              "services": {"openclaw": {"placement": [{"host": "southcom"}]}}}
+
+    def test_hosts_running_agents_are_checked(self):
+        up, = watch.firewall_rows(self.CONFIG, "westcom", check=lambda: None)
+        down, = watch.firewall_rows(self.CONFIG, "southcom", check=lambda: "not active")
+        self.assertEqual((up["active"], down["active"]), (False, True))
+        self.assertIn("not active", down["detail"])
+        self.assertEqual(watch.firewall_rows(self.CONFIG, "eastcom", check=self.fail), [])
+
+
+class Heartbeat(unittest.TestCase):
+    def test_requests_the_url_only_when_set_and_never_logs_it(self):
+        with mock.patch.object(watch.urllib.request, "urlopen") as urlopen:
+            watch.heartbeat(None)
+            urlopen.assert_not_called()
+            watch.heartbeat("https://hc.example/secret")
+            urlopen.assert_called_once_with("https://hc.example/secret", timeout=10)
+        with mock.patch.object(watch.urllib.request, "urlopen", side_effect=OSError("secret")), \
+             mock.patch.object(watch, "log") as log:
+            watch.heartbeat("https://hc.example/secret")
+        log.assert_called_once_with("heartbeat failed: OSError")
 
 
 class RootDisk(unittest.TestCase):

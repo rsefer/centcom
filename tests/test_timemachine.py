@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import re
 import unittest
 from unittest.mock import patch
 
@@ -73,7 +74,11 @@ class BeszelAndMoveTests(unittest.TestCase):
         west = registry.compose_bindings(config, "westcom")
         self.assertIn('"/mnt/backups:/extra-filesystems/backups__Backup drive:ro,rslave"', east)
         self.assertNotIn("SYS_ADMIN", east)
-        self.assertIn("henrygd/beszel-agent:alpine", west)
+        self.assertIn("file: ../../beszel/agent-alpine.yaml", west)
+        plain, alpine = (re.search(r"image: henrygd/beszel-agent:(\S+)",
+                                   (ROOT / f"services/beszel/{name}.yaml").read_text())[1]
+                         for name in ("compose", "agent-alpine"))
+        self.assertEqual(alpine, f"{plain}-alpine")
         self.assertIn('"/dev/nvme0:/dev/nvme0"', west)
         self.assertNotIn("extra-filesystems", west)
 

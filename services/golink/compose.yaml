@@ -3,7 +3,9 @@ services:
     extends:
       file: ../common/compose.yaml
       service: networked-service
-    image: ghcr.io/tailscale/golink:main
+    # Upstream has no releases, so this is pinned by digest. check-images reports a newer
+    # build of `main`; take it by replacing the digest.
+    image: ghcr.io/tailscale/golink:main@sha256:c7bd23d468493ff97fc6d1a70ad50913daca585c2c89ce6fb50cced284a82d3e
     container_name: golink
     user: root
     environment:

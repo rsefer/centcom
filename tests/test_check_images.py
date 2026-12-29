@@ -26,6 +26,8 @@ EXECUTOR = [
     {"tag_name": "executor@1.6.11", "prerelease": False},
 ]
 VAULTWARDEN = [{"tag_name": "1.37.5", "prerelease": False}]
+# The route53 release matching the pin in the Caddy Dockerfile.
+ROUTE53 = [{"tag_name": "v" + images.dockerfile_pins(["centcom/caddy-route53:local"])[0][1]}]
 
 
 class CheckImagesTests(unittest.TestCase):
@@ -64,12 +66,14 @@ class CheckImagesTests(unittest.TestCase):
         reports = {"southcom": images.parse(
             "image|centcom/caddy-route53:local|centcom/caddy-route53@sha256:self,|\n"
             "image|centcom-doop:v0.19.0|centcom-doop@sha256:self,|\n")}
-        doop = {"doop-design/doop": [{"tag_name": "desktop-v0.17.1"}, {"tag_name": "v0.19.0"}]}
+        doop = {"doop-design/doop": [{"tag_name": "desktop-v0.17.1"}, {"tag_name": "v0.19.0"}],
+                "caddy-dns/route53": ROUTE53}
         self.assertEqual(images.analyze(reports, doop), ([], [], []))
 
     def test_pinned_version_behind_upstream(self):
         reports = {"southcom": images.parse(OUTPUT)}
-        releases = {"usefulsoftwareco/executor": EXECUTOR, "dani-garcia/vaultwarden": VAULTWARDEN}
+        releases = {"usefulsoftwareco/executor": EXECUTOR, "dani-garcia/vaultwarden": VAULTWARDEN,
+                    "caddy-dns/route53": ROUTE53}
         _, behind, unchecked = images.analyze(reports, releases)
         self.assertEqual(behind, ["ghcr.io/usefulsoftwareco/executor-selfhost: pinned "
                                   "2.0.0-beta.80, upstream has 2.0.0-beta.94 "
@@ -94,6 +98,21 @@ class CheckImagesTests(unittest.TestCase):
         self.assertEqual((builds, behind), ([], []))
         self.assertEqual(len(unchecked), 2)
         self.assertTrue(any("unreachable" in u for u in unchecked))
+
+    def test_a_digest_pinned_tag_says_the_digest_needs_editing(self):
+        reports = {"a": images.parse("image|x/golink:main@sha256:old|x/golink@sha256:old,|sha256:new\n")}
+        builds, _, _ = images.analyze(reports, {})
+        self.assertEqual(builds, ["a: x/golink:main has a newer build in its registry "
+                                  "(pinned by digest: edit it)"])
+
+    def test_versions_pinned_in_dockerfiles_are_checked(self):
+        line = "image|centcom-openclaw:local||\nimage|centcom/caddy-route53:local||\n"
+        releases = {repo: [{"tag_name": "v9999.1.1"}] for _, _, _, _, repo, _ in images.PINS}
+        _, behind, unchecked = images.analyze({"a": images.parse(line)}, releases)
+        self.assertEqual(unchecked, [])
+        self.assertEqual([line.split(":")[0] for line in behind],
+                         ["openclaw", "claude-code (OpenClaw)", "caddy-dns/route53"])
+        self.assertTrue(all("upstream has 9999.1.1" in line for line in behind))
 
     def test_every_pinned_image_in_use_is_tracked_or_floating(self):
         # Guards UPSTREAM against drifting from the Compose files: each name it

@@ -127,8 +127,11 @@ class ReloadTests(unittest.TestCase):
 
     def test_waits_for_openclaw_to_be_healthy_before_finishing(self):
         self.env["TEST_SERVICES"] = "openclaw"
+        (self.root / "scripts/dev-firewall.sh").write_text('echo "firewall $*" >> "$TEST_LOG"\n')
         result = self.reload()
         self.assertIn("Service 'openclaw' is ready (healthy)", result.stdout)
+        commands = self.log.read_text().splitlines()
+        self.assertLess(commands.index("firewall check"), commands.index("compose up -d --remove-orphans"))
 
     def test_waits_for_executor_to_be_healthy_before_finishing(self):
         self.env["TEST_SERVICES"] = "caddy\nexecutor"
