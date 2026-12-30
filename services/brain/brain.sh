@@ -8,7 +8,7 @@
 set -eu
 
 root=/home/brain/brain
-repos="shared::rsefer/brain-shared business:sefer-design:SeferDesign/brain personal:personal:rsefer/brain"
+repos="shared::rsefer/brain-shared business:brain-sefer-design:SeferDesign/brain personal:brain-personal:rsefer/brain"
 
 sync_repos() {
 	for entry in $repos; do
@@ -34,7 +34,7 @@ run_claude() {
 		--allowedTools 'Read,Glob,Grep,Edit,Write,Bash(git:*),Bash(pm:*),Bash(date:*),mcp__claude_ai_Google_Calendar__list_calendars,mcp__claude_ai_Google_Calendar__list_events,mcp__claude_ai_Google_Calendar__search_events,mcp__claude_ai_Google_Calendar__get_event'
 }
 
-unattended="This is a scheduled, unattended run: follow \"Scheduled runs\" in how-to.md. Write any new question to open-questions.md (personal/open-questions.md for personal ones), commit and push before you reply."
+unattended="This is a scheduled, unattended run: follow \"Scheduled runs\" in how-to.md. Write any new question to open-questions.md (brain-personal/open-questions.md for personal ones), commit and push before you reply."
 
 case "${1:-}" in
 	keys) cat /home/brain/.ssh/shared.pub /home/brain/.ssh/business.pub /home/brain/.ssh/personal.pub ;;
