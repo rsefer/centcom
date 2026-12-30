@@ -43,23 +43,6 @@
 	},
 
 	"grants": [
-		// Pre-existing: tsidp capability for the whole tailnet (no network access by itself).
-		{
-			"src": ["*"],
-			"dst": ["*"],
-			"app": {
-				"tailscale.com/cap/tsidp": [
-					{
-						"allow_admin_ui":    true,
-						"allow_dcr":         true,
-						"users":             ["*"],
-						"resources":         ["*"],
-						"extraClaims":       {},
-						"includeInUserInfo": true,
-					},
-				],
-			},
-		},
 		// Clients -> DNS. Includes tagged devices (Apple TVs, tagged phones),
 		// which resolve through Pi-hole when tailnet DNS points at it.
 		{
