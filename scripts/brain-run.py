@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 
-QUESTIONS = ("open-questions.md", "personal/open-questions.md")
+QUESTIONS = ("open-questions.md", "brain-personal/open-questions.md")
 TIMEOUT = 50 * 60  # longer than brain.sh's own limit on a run
 WARN_DAYS = 10
 
