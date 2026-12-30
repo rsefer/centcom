@@ -106,15 +106,16 @@ class DevIsolationTests(unittest.TestCase):
         allow = FIREWALL.index('-p tcp -d "$ip" --dport 443 -j RETURN')
         self.assertLess(allow, FIREWALL.index('-A "$CLAW_FORWARD_CHAIN" -d "$range" -j REJECT'))
         self.assertIn('-A "$CLAW_INPUT_CHAIN" -j DROP', FIREWALL)
-        self.assertIn("'dev|openclaw'", RELOAD)
+        self.assertIn("'dev|brain|openclaw'", RELOAD)
 
     def test_the_firewall_blocks_the_tailnet_the_lan_and_the_host(self):
         blocked = re.search(r'(?m)^BLOCKED="([^"]+)"$', FIREWALL).group(1).split()
         for cidr in ("100.64.0.0/10", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"):
             self.assertIn(cidr, blocked)
         # Traffic to the host itself arrives on INPUT, not FORWARD, and must be dropped.
-        self.assertRegex(FIREWALL, r'-A "\$INPUT_CHAIN" -j DROP')
-        self.assertRegex(FIREWALL, r'-A "\$FORWARD_CHAIN" -j RETURN')
+        self.assertRegex(FIREWALL, r'-A "\$3" -j DROP')
+        self.assertRegex(FIREWALL, r'-A "\$2" -j RETURN')
+        self.assertIn('apply_isolated dev "$FORWARD_CHAIN" "$INPUT_CHAIN" "$DEV_BRIDGE"', FIREWALL)
 
     def test_the_firewall_unit_stops_without_waiting_on_itself(self):
         # `remove` runs `systemctl disable --now` on the unit; as its ExecStop it would wait

@@ -46,15 +46,15 @@ export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 # Generate Caddy routes/upstreams and dashboard data before building or starting services.
 python3 scripts/services.py generate
-# dev and OpenClaw run agent-driven code, so their egress is filtered. The rules are
+# dev, brain and OpenClaw run agent-driven code, so their egress is filtered. The rules are
 # installed once by hand (they need sudo, which a deploy does not have); this stops the
 # reload before anything starts if they are missing or out of date, rather than leaving
-# either unfiltered.
+# any of them unfiltered.
 services="$(docker compose config --services)"
-if printf '%s\n' "$services" | grep -Exq 'dev|openclaw'; then
+if printf '%s\n' "$services" | grep -Exq 'dev|brain|openclaw'; then
 	sh scripts/dev-firewall.sh check
 fi
-if printf '%s\n' "$services" | grep -Fxq dev; then
+if printf '%s\n' "$services" | grep -Exq 'dev|brain'; then
 	# dev follows the latest Claude Code and Rex. The versions go in as build arguments, so
 	# the image rebuilds only when a release appeared (and then restarts dev's sessions); a
 	# rollback reuses the last lookup. A failed lookup is not fatal: the build then takes

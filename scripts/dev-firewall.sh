@@ -1,6 +1,6 @@
 #!/bin/sh
-# Egress rules for the containers that run agents: dev (services/dev) and OpenClaw
-# (services/openclaw). Each may reach the public internet and nothing else: not the tailnet
+# Egress rules for the containers that run agents: dev (services/dev), brain
+# (services/brain) and OpenClaw (services/openclaw). Each may reach the public internet and nothing else: not the tailnet
 # (which includes the other hosts' apps, Vaultwarden and the Pi-holes), not the LAN, not
 # other containers, and not services on the host itself. OpenClaw has one exception: the
 # proxy hosts on port 443, since its MCP servers are behind them.
@@ -21,7 +21,7 @@
 # `make reload` runs `check` before it starts the stack on a host that runs either, and
 # stops if it fails, so a deploy never starts them without these rules. Deploys run without
 # a terminal and cannot use sudo, which is why installing is a separate manual step. The
-# rules match the dev0 and claw0 bridges and are harmless while a bridge does not exist.
+# rules match the dev0, brain0 and claw0 bridges and are harmless while a bridge does not exist.
 #
 # Docker only creates IPv4 here: these networks have no IPv6, so there is nothing to filter.
 
@@ -31,6 +31,10 @@ set -eu
 DEV_BRIDGE=dev0
 FORWARD_CHAIN=CENTCOM-DEV-OUT
 INPUT_CHAIN=CENTCOM-DEV-IN
+# Likewise brain_net in services/brain.
+BRAIN_BRIDGE=brain0
+BRAIN_FORWARD_CHAIN=CENTCOM-BRAIN-OUT
+BRAIN_INPUT_CHAIN=CENTCOM-BRAIN-IN
 # Likewise claw_net in services/openclaw and the host's Compose file.
 CLAW_BRIDGE=claw0
 CLAW_FORWARD_CHAIN=CENTCOM-CLAW-OUT
@@ -93,32 +97,40 @@ apply_claw() {
 	echo "OpenClaw egress rules applied for $CLAW_BRIDGE"
 }
 
+# The public internet and nothing else: not the tailnet, the LAN, other containers or the host.
+# apply_isolated NAME FORWARD_CHAIN INPUT_CHAIN BRIDGE
+apply_isolated() {
+	# Traffic the container sends through the host (to the internet or to other hosts). Replies
+	# to connections made to it (an SSH session over Tailscale) are allowed first, since
+	# their destination is a tailnet address.
+	fresh_chain "$2" DOCKER-USER "$4"
+	ipt -A "$2" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+	for range in $BLOCKED; do
+		ipt -A "$2" -d "$range" -j REJECT
+	done
+	ipt -A "$2" -j RETURN
+
+	# Traffic it sends to the host itself (its Tailscale IP, sshd, the status agent,
+	# Pi-hole's admin port, Docker's bridge gateway): never delivered.
+	fresh_chain "$3" INPUT "$4"
+	ipt -A "$3" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+	ipt -A "$3" -j DROP
+	echo "$1 egress rules applied for $4"
+}
+
 apply() {
 	command -v iptables > /dev/null || { echo "iptables not found" >&2; exit 1; }
 	ipt -S DOCKER-USER > /dev/null 2>&1 || { echo "No DOCKER-USER chain: is Docker running?" >&2; exit 1; }
 
-	# Traffic dev sends through the host (to the internet or to other hosts). Replies to
-	# connections made to dev (an SSH session over Tailscale) are allowed first, since
-	# their destination is a tailnet address.
-	fresh_chain "$FORWARD_CHAIN" DOCKER-USER "$DEV_BRIDGE"
-	ipt -A "$FORWARD_CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-	for range in $BLOCKED; do
-		ipt -A "$FORWARD_CHAIN" -d "$range" -j REJECT
-	done
-	ipt -A "$FORWARD_CHAIN" -j RETURN
-
-	# Traffic dev sends to the host itself (its Tailscale IP, sshd, the status agent,
-	# Pi-hole's admin port, Docker's bridge gateway): never delivered.
-	fresh_chain "$INPUT_CHAIN" INPUT "$DEV_BRIDGE"
-	ipt -A "$INPUT_CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-	ipt -A "$INPUT_CHAIN" -j DROP
-	echo "dev egress rules applied for $DEV_BRIDGE"
+	apply_isolated dev "$FORWARD_CHAIN" "$INPUT_CHAIN" "$DEV_BRIDGE"
+	apply_isolated brain "$BRAIN_FORWARD_CHAIN" "$BRAIN_INPUT_CHAIN" "$BRAIN_BRIDGE"
 	apply_claw
 }
 
 remove() {
 	for rule in "$FORWARD_CHAIN DOCKER-USER $DEV_BRIDGE" "$INPUT_CHAIN INPUT $DEV_BRIDGE" \
-		"$CLAW_FORWARD_CHAIN DOCKER-USER $CLAW_BRIDGE" "$CLAW_INPUT_CHAIN INPUT $CLAW_BRIDGE"; do
+		"$CLAW_FORWARD_CHAIN DOCKER-USER $CLAW_BRIDGE" "$CLAW_INPUT_CHAIN INPUT $CLAW_BRIDGE" \
+		"$BRAIN_FORWARD_CHAIN DOCKER-USER $BRAIN_BRIDGE" "$BRAIN_INPUT_CHAIN INPUT $BRAIN_BRIDGE"; do
 		# shellcheck disable=SC2086
 		set -- $rule
 		while ipt -D "$2" -i "$3" -j "$1" 2>/dev/null; do :; done
@@ -180,6 +192,8 @@ case "${1:-}" in
 		ipt -S "$INPUT_CHAIN"
 		ipt -S "$CLAW_FORWARD_CHAIN"
 		ipt -S "$CLAW_INPUT_CHAIN"
+		ipt -S "$BRAIN_FORWARD_CHAIN"
+		ipt -S "$BRAIN_INPUT_CHAIN"
 		;;
 	*) echo "Usage: $0 install|check|apply|unapply|remove|status" >&2; exit 1 ;;
 esac

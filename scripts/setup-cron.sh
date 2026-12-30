@@ -42,6 +42,11 @@ else
 	echo "Vaultwarden is not configured on this host; skipping its backup job."
 fi
 
+if printf '%s\n' "$SERVICES" | grep -Fxq brain; then
+	ensure_job "Nightly brain update" "30 23 * * *" "python3 ~/centcom/scripts/brain-run.py update >> ~/centcom/brain-run.log 2>&1"
+	ensure_job "Weekly brain review" "0 6 * * 1" "python3 ~/centcom/scripts/brain-run.py review >> ~/centcom/brain-run.log 2>&1"
+fi
+
 ensure_job "Monthly restore drill" "0 5 1 * *" "python3 ~/centcom/scripts/restore-drill.py >> ~/centcom/restore-drill.log 2>&1"
 ensure_job "Weekly image check" "0 14 * * 5" "python3 ~/centcom/scripts/check-images.py --local >> ~/centcom/check-images.log 2>&1"
 # Sends on one host only (see check-images.py), after every host's check has run.
