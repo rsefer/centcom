@@ -5,6 +5,8 @@
 
 Cron runs this on the host (setup-cron.sh). The email goes out when a run fails, leaves a
 question or unpushed work, or the Claude sign-in is about to end. It never quotes the brain.
+
+After a review, both halves of its log become a pm task.
 """
 import datetime
 import importlib.util
@@ -17,6 +19,8 @@ import sys
 QUESTIONS = ("open-questions.md", "brain-personal/open-questions.md")
 TIMEOUT = 50 * 60  # longer than brain.sh's own limit on a run
 WARN_DAYS = 10
+TASK_PROJECT = "sefer-design-co/admin-biz"
+LOG_REPOS = ("brain-sefer-design", "brain-personal")
 
 
 def execute(*command, timeout=TIMEOUT):
@@ -34,7 +38,8 @@ def execute(*command, timeout=TIMEOUT):
 def questions(run):
     lines = set()
     for name in QUESTIONS:
-        status, text = run("cat", f"/home/brain/brain/{name}", timeout=60)
+        # Neither file exists until there is a question.
+        status, text = run("sh", "-c", '[ ! -f "$0" ] || cat "$0"', f"/home/brain/brain/{name}", timeout=60)
         if status == 0:
             lines |= {line.strip() for line in text.splitlines() if line.strip()}
     return lines
@@ -44,6 +49,17 @@ def days_left(status_text, today):
     """Days until the earliest date the sign-in may end, or None when it says nothing."""
     found = re.search(r"Sign-in ends: between (\d{4}-\d{2}-\d{2})", status_text)
     return (datetime.date.fromisoformat(found[1]) - today).days if found else None
+
+
+def make_task(run, today):
+    """Put the review's two logs in pm. False when there are none or pm refuses them."""
+    logs = [run("cat", f"/home/brain/brain/{repo}/log/{today}.md", timeout=60) for repo in LOG_REPOS]
+    text = "\n\n".join(log.strip() for status, log in logs if status == 0 and log.strip())
+    if not text:
+        return False
+    status, _ = run("pm", "new", "Review Brain", "--project", TASK_PROJECT, "--due", "today",
+                    "--body", text, timeout=120)
+    return status == 0
 
 
 def check(mode, run=execute, today=None):
@@ -66,7 +82,7 @@ def check(mode, run=execute, today=None):
     if asked:
         reasons.append("A question is waiting: run /brain questions.")
     elif mode == "update" and not failed and str(reply.get("result", "")).strip() != "Nothing needed.":
-        reasons.append("The update run reported a problem.")
+        reasons.append("The update run has something for you.")
     if not failed:
         unsaved_status, unsaved = run("brain", "unsaved", timeout=60)
         if unsaved_status != 0 or unsaved.strip():
@@ -76,6 +92,8 @@ def check(mode, run=execute, today=None):
     if left is not None and left <= WARN_DAYS:
         reasons.append(f"The Claude sign-in ends in {left} days: "
                        "ssh -t westcom docker exec -it brain claude auth login")
+    if mode == "review" and not failed and not make_task(run, today):
+        reasons.append("The weekly review's pm task could not be made.")
     return reasons
 
 

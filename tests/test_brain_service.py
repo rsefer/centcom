@@ -47,13 +47,22 @@ class IsolationTests(unittest.TestCase):
 
 class RunTests(unittest.TestCase):
     def check(self, mode="update", result="Nothing needed.", status=0, unsaved="",
-              ends="2027-02-01", new_question=False):
+              ends="2027-02-01", new_question=False, log="Invoice the client.\n",
+              personal="See the dentist.\n", pm=0):
         ran = []
+        self.tasks = []
 
         def run(*command, timeout=None):
+            if command[0] == "sh":
+                asked = new_question and mode in ran and command[-1].endswith("brain/open-questions.md")
+                return 0, "Which rate?\n" if asked else ""
             if command[0] == "cat":
-                asked = new_question and mode in ran and command[1].endswith("brain/open-questions.md")
-                return (0, "Which rate?\n") if asked else (1, "")
+                logs = {f"brain-sefer-design/log/{TODAY}.md": log, f"brain-personal/log/{TODAY}.md": personal}
+                text = next((text for end, text in logs.items() if command[1].endswith(end)), "")
+                return (0, text) if text else (1, "")
+            if command[0] == "pm":
+                self.tasks.append(command)
+                return pm, ""
             if command[0] == "claude":
                 return 0, f"Sign-in ends: between {ends} and 2027-03-01"
             ran.append(command[1])
@@ -69,8 +78,23 @@ class RunTests(unittest.TestCase):
     def test_a_review_report_is_not_a_problem(self):
         self.assertEqual(self.check("review", result="Needs you: ..."), [])
 
-    def test_an_update_that_says_more_is_reported_without_quoting_it(self):
-        self.assertEqual(self.check(result="Secret thing"), ["The update run reported a problem."])
+    def test_an_update_that_says_more_is_passed_on_without_quoting_it(self):
+        self.assertEqual(self.check(result="Secret thing"), ["The update run has something for you."])
+
+    def test_a_review_becomes_a_pm_task_from_both_logs(self):
+        self.assertEqual(self.check("review", result="Private thing"), [])
+        self.assertEqual(self.tasks[0][:3], ("pm", "new", "Review Brain"))
+        self.assertEqual(self.tasks[0][-1], "Invoice the client.\n\nSee the dentist.")
+
+    def test_only_a_successful_review_makes_a_task(self):
+        self.check()
+        self.assertEqual(self.tasks, [])
+        self.check("review", status=1)
+        self.assertEqual(self.tasks, [])
+
+    def test_a_task_that_cannot_be_made_is_reported(self):
+        for broken in ({"log": "", "personal": ""}, {"pm": 1}):
+            self.assertEqual(self.check("review", **broken), ["The weekly review's pm task could not be made."])
 
     def test_a_new_question(self):
         self.assertEqual(self.check(result="Which rate?", new_question=True),

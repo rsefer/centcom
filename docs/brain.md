@@ -6,7 +6,8 @@ run is `claude -p` inside the container, started by the host's cron through
 `scripts/brain-run.py`; what a run does is set by `how-to.md` in the brain itself.
 
 It emails (the same settings as the other [alerts](resilience.md)) when a run fails, leaves a
-question or unpushed work, or the Claude sign-in ends within 10 days. Output goes to
+question or unpushed work, or the Claude sign-in ends within 10 days. Each review
+becomes a "Review Brain" task in pm. Output goes to
 `~/centcom/brain-run.log` on the host; weekly reviews are saved in the brain's `log/` folders.
 
 ## Isolation
