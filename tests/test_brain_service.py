@@ -1,0 +1,90 @@
+"""The brain container stays isolated, and a run that needs a person says so."""
+import datetime
+import importlib.util
+import json
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("brain_run", ROOT / "scripts" / "brain-run.py")
+brain_run = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(brain_run)
+
+COMPOSE = "\n".join(line for line in (ROOT / "services/brain/compose.yaml").read_text().splitlines()
+                    if not line.lstrip().startswith("#"))
+FIREWALL = (ROOT / "scripts/dev-firewall.sh").read_text()
+TODAY = datetime.date(2027, 1, 1)
+
+
+class IsolationTests(unittest.TestCase):
+    def test_no_host_access_or_shared_network(self):
+        for forbidden in ("caddy_net", "networked-service", "docker.sock", "privileged",
+                          "network_mode", "cap_add", "ports:"):
+            self.assertNotIn(forbidden, COMPOSE)
+        self.assertEqual(re.findall(r"(?m)^\s+- (\S+:/\S+)", COMPOSE), ["brain_home:/home/brain"])
+        self.assertRegex(COMPOSE, r"cap_drop:\s*\n\s+- ALL")
+        self.assertIn('user: "1000:1000"', COMPOSE)
+
+    def test_the_firewall_filters_its_bridge(self):
+        bridge = re.search(r"(?m)^BRAIN_BRIDGE=(\S+)$", FIREWALL)[1]
+        for name in ("services/brain/compose.yaml", "docker-compose.westcom.yml"):
+            self.assertIn(f"com.docker.network.bridge.name: {bridge}", (ROOT / name).read_text())
+        self.assertIn('apply_isolated brain "$BRAIN_FORWARD_CHAIN" "$BRAIN_INPUT_CHAIN" "$BRAIN_BRIDGE"',
+                      FIREWALL)
+
+    def test_the_permission_rules_are_root_owned_and_deny_writes(self):
+        dockerfile = (ROOT / "services/brain/Dockerfile").read_text()
+        self.assertLess(dockerfile.index("install -d -m 0755 /etc/claude-code"),
+                        dockerfile.index("COPY --chmod=0644 managed-settings.json /etc/claude-code/"))
+        self.assertIn("jq -e .permissions.deny", (ROOT / "services/brain/brain.sh").read_text())
+        deny = json.loads((ROOT / "services/brain/managed-settings.json").read_text())["permissions"]["deny"]
+        for rule in ("mcp__claude_ai_Monarch__UpdateTransaction", "Bash(pm done:*)",
+                     "mcp__claude_ai_Google_Calendar__create_event"):
+            self.assertIn(rule, deny)
+
+
+class RunTests(unittest.TestCase):
+    def check(self, mode="update", result="Nothing needed.", status=0, unsaved="",
+              ends="2027-02-01", new_question=False):
+        ran = []
+
+        def run(*command, timeout=None):
+            if command[0] == "cat":
+                asked = new_question and mode in ran and command[1].endswith("brain/open-questions.md")
+                return (0, "Which rate?\n") if asked else (1, "")
+            if command[0] == "claude":
+                return 0, f"Sign-in ends: between {ends} and 2027-03-01"
+            ran.append(command[1])
+            if command[1] == mode:
+                return status, json.dumps({"is_error": False, "result": result})
+            return 0, unsaved if command[1] == "unsaved" else ""
+
+        return brain_run.check(mode, run=run, today=TODAY)
+
+    def test_a_quiet_run_needs_nobody(self):
+        self.assertEqual(self.check(), [])
+
+    def test_a_review_report_is_not_a_problem(self):
+        self.assertEqual(self.check("review", result="Needs you: ..."), [])
+
+    def test_an_update_that_says_more_is_reported_without_quoting_it(self):
+        self.assertEqual(self.check(result="Secret thing"), ["The update run reported a problem."])
+
+    def test_a_new_question(self):
+        self.assertEqual(self.check(result="Which rate?", new_question=True),
+                         ["A question is waiting: run /brain questions."])
+
+    def test_a_failed_run(self):
+        self.assertEqual(self.check(status=1), ["The update run failed."])
+
+    def test_unpushed_work(self):
+        self.assertEqual(self.check(unsaved="abc123 Update\n"), ["The run left uncommitted or unpushed work."])
+
+    def test_the_sign_in_is_about_to_end(self):
+        self.assertIn("ends in 9 days", self.check(ends="2027-01-10")[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,48 @@
+# brain: runs the brain's scheduled `update` and `review` (docs/brain.md). The host's cron
+# starts each run with `docker exec` (scripts/brain-run.py); the container itself only waits.
+#
+# Claude reads other people's text here (transcripts, task comments, calendar invites), so it
+# is cut off like dev: its own bridge (brain0) filtered by scripts/dev-firewall.sh, no ports,
+# no bind mounts, no root, and permission rules it cannot edit (managed-settings.json).
+services:
+  brain:
+    extends:
+      file: ../common/compose.yaml
+      service: service-defaults
+    build:
+      context: .
+      # Follows the Claude Code version dev does (scripts/dev-latest.py).
+      args:
+        CLAUDE_CODE_VERSION: ${DEV_CLAUDE_CODE_VERSION:-latest}
+    image: centcom-brain:local
+    container_name: brain
+    hostname: brain
+    init: true
+    user: "1000:1000"
+    environment:
+      DISABLE_AUTOUPDATER: "1"
+    volumes:
+      - brain_home:/home/brain
+    networks:
+      - brain_net
+    # Pi-hole and Tailscale DNS are tailnet addresses, which the firewall blocks.
+    dns:
+      - ${BRAIN_DNS:-9.9.9.9}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${BRAIN_MEM_LIMIT:-2g}
+    cpus: ${BRAIN_CPUS:-2}
+    pids_limit: 512
+
+volumes:
+  brain_home:
+
+networks:
+  brain_net:
+    driver: bridge
+    driver_opts:
+      # A fixed name so the firewall rules can match it. Keep in step with BRAIN_BRIDGE in
+      # scripts/dev-firewall.sh (a test checks).
+      com.docker.network.bridge.name: brain0

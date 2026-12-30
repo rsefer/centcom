@@ -27,6 +27,12 @@ services:
       # T3 Code server, for the app and linked environments (pairing required).
       - "${TAILSCALE_IP_WESTCOM:?Set TAILSCALE_IP_WESTCOM}:18093:3773"
 
+  # Scheduled brain runs (docs/brain.md). Portable like dev.
+  brain:
+    extends:
+      file: services/brain/compose.yaml
+      service: brain
+
   openclaw:
     extends:
       file: services/caddy/generated/westcom.compose.yaml
@@ -46,6 +52,7 @@ volumes:
   status_data:
   dev_home:
   openclaw_home:
+  brain_home:
 
 networks:
   caddy_net:
@@ -54,6 +61,10 @@ networks:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.name: dev0
+  brain_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: brain0
   claw_net:
     driver: bridge
     driver_opts:

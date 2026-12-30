@@ -23,6 +23,7 @@ PRIVATE_NETWORKS = {
     "timemachine": {"default"},
     # Its egress is filtered by bridge (scripts/dev-firewall.sh).
     "openclaw": {"claw_net"},
+    "brain": {"brain_net"},
     "doop": {"caddy_net", "doop_net"},
     "doop-db": {"doop_net"},
     "nutrition": {"caddy_net", "nutrition_net"},
