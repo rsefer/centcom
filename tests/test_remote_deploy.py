@@ -49,6 +49,30 @@ class RemoteDeployTests(RemoteHostsFixture):
             ).strip()
             self.assertEqual(actual, expected)
 
+    def test_copies_git_settings_and_token_into_dev_only_on_the_host_that_runs_it(self):
+        docker = self.bin / "docker"
+        docker.write_text(
+            "#!/bin/sh\n"
+            'case "$2" in\n'
+            '  config) [ "$TEST_HOST" != northcom ] || echo dev ;;\n'
+            # Run the in-container command with this host's fake home as dev's.
+            '  exec) shift 4; "$@" ;;\n'
+            "esac\n")
+        docker.chmod(0o755)
+        result = self.deploy(TEST_GITCONFIG="[user]\n\tname = Test\n", TEST_GH_TOKEN="fake-token")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("could not", result.stdout)
+        self.assertEqual((self.homes / "northcom" / ".gitconfig.deployed").read_text(),
+                         "[user]\n\tname = Test\n")
+        self.assertFalse((self.homes / "southcom" / ".gitconfig.deployed").exists())
+        for name in (".github-token", ".gh-login"):
+            self.assertEqual((self.homes / "northcom" / name).read_text(), "fake-token\n")
+            self.assertFalse((self.homes / "southcom" / name).exists())
+        self.assertEqual((self.homes / "northcom" / ".github-token").stat().st_mode & 0o777, 0o600)
+        for text in (result.stdout, result.stderr, (self.root / "centcom-deploy.log").read_text(),
+                     Path(f"{self.log}.ssh").read_text()):
+            self.assertNotIn("fake-token", text)
+
     NOISY_RELOAD = ('#!/bin/sh\nprintf "%s reload.sh\\n" "$TEST_HOST" >> "$TEST_LOG"\n'
                     'echo " Container caddy Recreate"\necho "Service caddy is ready (healthy)"\n'
                     '[ "$TEST_HOST" != southcom ] || echo "Warning: FreshRSS extension install failed"\n'

@@ -251,6 +251,46 @@ for host in $HOSTS; do
 	[ -z "$warnings" ] || echo "$warnings"
 done
 
+# Give dev this computer's git settings, filtered (scripts/dev-gitconfig.py), and its gh
+# token. Both go in on stdin over ssh, so dev needs no mount and the token is never in a
+# file here, an argument or the log. Only the host running dev takes them. As below, the
+# release is already out, so a failure only warns.
+# into_dev HOST SCRIPT: run SCRIPT (no single quotes) inside dev with this stdin.
+into_dev() {
+	connect "$1" "cd ~/centcom && if docker compose config --services | grep -qx dev; then
+		docker compose exec -T dev sh -c '$2'
+	else
+		cat > /dev/null
+	fi"
+}
+copy_gitconfig() {
+	into_dev "$1" 'umask 077; cat > ~/.gitconfig.deployed.new && mv ~/.gitconfig.deployed.new ~/.gitconfig.deployed' \
+		< "$PREFLIGHT_DIR/gitconfig"
+}
+# git reads the file (services/dev/entrypoint.sh); gh keeps its own copy. gh refuses to
+# store a token while GH_TOKEN (DEV_GH_TOKEN) is set, hence the env -u.
+copy_github_token() {
+	printf '%s\n' "$github_token" | into_dev "$1" 'umask 077; cat > ~/.github-token.new && mv ~/.github-token.new ~/.github-token && env -u GH_TOKEN gh auth login --hostname github.com --with-token < ~/.github-token'
+}
+if ! python3 scripts/dev-gitconfig.py > "$PREFLIGHT_DIR/gitconfig" 2>> "$LOG"; then
+	echo "  ! could not read this computer's git settings for dev (see $LOG)"
+elif [ -s "$PREFLIGHT_DIR/gitconfig" ]; then
+	for host in $HOSTS; do
+		run "git settings for dev on $host" copy_gitconfig "$host"
+		[ "$RUN_STATUS" -eq 0 ] || echo "  ! could not copy git settings to dev on $host (see $LOG)"
+	done
+fi
+# Not signed in here: dev keeps the token it was last given.
+if github_token="$(gh auth token --hostname github.com 2>> "$LOG")" && [ -n "$github_token" ]; then
+	for host in $HOSTS; do
+		run "GitHub token for dev on $host" copy_github_token "$host"
+		[ "$RUN_STATUS" -eq 0 ] || echo "  ! could not give dev on $host the GitHub token (see $LOG)"
+	done
+else
+	echo "  ! gh is not signed in here; dev keeps its GitHub token"
+fi
+unset github_token
+
 # Refresh each host's "Images" row on Live status, which would otherwise show what the weekly
 # check found before this deploy. The release is already out, so nothing here can fail it;
 # the check exits 1 when an image is behind, and an ssh problem just leaves the old row.
