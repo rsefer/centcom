@@ -26,6 +26,22 @@ if [ ! -s "$home/.ssh/authorized_keys" ]; then
 	exit 1
 fi
 
+# git settings. A deploy copies the deploying computer's to ~/.gitconfig.deployed
+# (scripts/dev-gitconfig.py); it is included first, so `git config --global` here wins.
+# The helper answers for HTTPS remotes on github.com with GH_TOKEN (DEV_GH_TOKEN) when set,
+# else the token a deploy wrote to ~/.github-token. It reads that on each use, so a new one
+# needs no restart.
+touch "$home/.gitconfig"
+# git itself expands the ~ in include.path.
+# shellcheck disable=SC2088
+if ! git config --file "$home/.gitconfig" --get-all include.path | grep -Fxq '~/.gitconfig.deployed'; then
+	printf '[include]\n\tpath = ~/.gitconfig.deployed\n' | cat - "$home/.gitconfig" > "$home/.gitconfig.new"
+	mv "$home/.gitconfig.new" "$home/.gitconfig"
+fi
+# shellcheck disable=SC2016
+git config --file "$home/.gitconfig" --replace-all credential.https://github.com.helper \
+	'!f() { t="${GH_TOKEN:-$(cat ~/.github-token 2>/dev/null)}"; test "$1" = get && test -n "$t" && echo username=x-access-token && echo "password=$t"; }; f'
+
 # sshd gives login sessions a minimal environment, not the container's. The pinned CLI
 # must not try to update itself in place; change DEV_CLAUDE_CODE_VERSION and reload.
 # XDG_RUNTIME_DIR must match the server's, or `rex` in an SSH session (and so every

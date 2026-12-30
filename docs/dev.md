@@ -31,15 +31,13 @@ You install it once by hand (it needs sudo, which a deploy does not have). `make
 then checks it before it starts the stack and stops if it is missing or was installed from
 older rules, so a deploy never starts `dev` unfiltered. `tests/test_dev_service.py` fails if any of this is weakened.
 
-What `dev` can still do: read and write its own volume, use your Claude login and GitHub
-token (below) and reach the internet. Give it only credentials you could lose.
+What `dev` can still do: read and write its own volume, use your Claude login and your
+[GitHub token](#github-access), and reach the internet.
 
 ## Setting it up
 
 1. Set `DEV_SSH_PUBLIC_KEYS` (`make env-set KEY=DEV_SSH_PUBLIC_KEYS HOST=westcom`): the whole line of the key you use from your laptop (`cat ~/.ssh/id_ed25519.pub`), in
-   double quotes, and `|` between several keys. Optionally `DEV_GH_TOKEN`, a fine-grained GitHub token
-   limited to the repositories it needs (contents read/write; leave `main` protected so it
-   can only push branches). Limits and an optional Claude Code pin are in `.env.sample`.
+   double quotes, and `|` between several keys. Limits and an optional Claude Code pin are in `.env.sample`.
 2. `make policy-apply` to open ports 18092 and 18093 to admins.
 3. Install the firewall once, on the host that runs `dev` (it asks for the sudo password):
    `ssh -t westcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Run it again if
@@ -72,11 +70,35 @@ token (below) and reach the internet. Give it only credentials you could lose.
    shell and is the one to use for `scp`, `rsync` and port forwarding (`ssh -L 3000:localhost:3000 dev`).
 6. Run `claude` once and sign in with your subscription: it prints a URL to open on
    your laptop and asks for the code back. The login stays in `dev_home`.
-7. Git access: `DEV_GH_TOKEN` makes `gh` and git over HTTPS work immediately. For SSH
-   instead, run `ssh-keygen -t ed25519` in `dev` and add the public key as a deploy
-   key on each repository.
+7. Git access comes with the deploy: see [GitHub access](#github-access).
 
-Clones go under `~/work`. Run `git config --global user.name` and `user.email` once.
+Clones go under `~/work`.
+
+## GitHub access
+
+`make deploy` passes your computer's `gh` token (`gh auth token`) to `dev`, so `gh` and
+git over HTTPS work there for every repository and organization you can reach, in SSH,
+tmux, Rex and T3 Code. It is kept in `dev_home` (`~/.github-token` and `gh`'s own config)
+and works while your computer is off. A deploy from a computer where `gh` is signed out
+leaves the last one in place.
+
+**Anything running in `dev` can read it and do what you can with it**, including pushing to
+`main` wherever your account may, this repository too. If `dev` is compromised, revoke the
+GitHub CLI app under GitHub's **Settings > Applications** (this signs your computers out
+too).
+
+To give `dev` less, set `DEV_GH_TOKEN` with [`make env-set`](environment.md): it wins over
+the copied token, which is still in the volume for anything that looks. SSH remotes
+(`git@github.com:`) use neither; for those, add a key made in `dev` as a deploy key.
+
+## Git settings
+
+`make deploy` copies your computer's `~/.gitconfig` to `~/.gitconfig.deployed` in `dev`,
+replacing the last copy. Only the settings listed in `scripts/dev-gitconfig.py` go over:
+name, email, aliases other than shell (`!`) ones, and common push, pull, merge, diff and
+color options. Credential helpers, signing, includes, URL rewrites, file paths and anything
+needing a program `dev` lacks (delta, git-lfs) stay behind; the deploy log names them.
+`git config --global` in `dev` still works and wins over the copy.
 
 ## Operating it
 

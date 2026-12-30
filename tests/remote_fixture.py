@@ -33,6 +33,9 @@ class RemoteHostsFixture(unittest.TestCase):
             script.write_text('#!/bin/sh\nprintf "%s %s%s\\n" "$TEST_HOST" "' + name +
                               '" "${RELOAD_SKIP_PULL:+ skip-pull}" >> "$TEST_LOG"\n')
             script.chmod(0o755)
+        # No git settings to copy to dev unless a test writes some.
+        (self.work / "scripts" / "dev-gitconfig.py").write_text(
+            "import os\nprint(os.environ.get('TEST_GITCONFIG', ''), end='')\n")
         backup = self.work / "scripts" / "backup.sh"
         backup.write_text('#!/bin/sh\nprintf "%s backup.sh\\n" "$TEST_HOST" >> "$TEST_LOG"\n'
                           '[ "$TEST_HOST" != "${BACKUP_FAIL_HOST:-}" ]\n')
@@ -83,6 +86,15 @@ class RemoteHostsFixture(unittest.TestCase):
         systemctl = self.bin / "systemctl"
         systemctl.write_text("#!/bin/sh\nexit 0\n")
         systemctl.chmod(0o755)
+        # Never the real gh: signed in only when a test sets TEST_GH_TOKEN.
+        gh = self.bin / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            'case "$2" in\n'
+            '  token) [ -n "${TEST_GH_TOKEN:-}" ] && echo "$TEST_GH_TOKEN" ;;\n'
+            '  login) cat > "$HOME/.gh-login" ;;\n'
+            "esac\n")
+        gh.chmod(0o755)
         self.log = self.root / "log"
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         TEST_LOG=str(self.log), TEST_HOMES=str(self.homes),
