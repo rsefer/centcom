@@ -5,9 +5,13 @@
 # other containers, and not services on the host itself. OpenClaw has one exception: the
 # proxy hosts on port 443, since its MCP servers are behind them.
 #
+# The rules live in the mangle table, which every packet passes before the filter table. Tailscale
+# and Docker both put ACCEPT rules at the top of filter FORWARD (Tailscale's lets anything out to
+# the tailnet), in whatever order they last started, and an ACCEPT there cannot undo a DROP here.
+#
 # Usage (run on a host that runs either; sudo is used when not root):
 #   dev-firewall.sh install   write and start a systemd unit that applies the rules at boot
-#                             and whenever Docker restarts, and apply them now (needs sudo;
+#                             before Docker starts, and apply them now (needs sudo;
 #                             run it once by hand on that host, and again whenever this
 #                             script's rules or a proxy's Tailscale IP change)
 #   dev-firewall.sh check     succeed only if that unit is active and was installed from
@@ -68,7 +72,7 @@ as_root() {
 }
 
 ipt() {
-	as_root iptables -w 5 "$@"
+	as_root iptables -w 5 -t mangle "$@"
 }
 
 # Create or empty a chain, and make sure the built-in chain jumps to it first.
@@ -80,13 +84,13 @@ fresh_chain() {
 }
 
 apply_claw() {
-	fresh_chain "$CLAW_FORWARD_CHAIN" DOCKER-USER "$CLAW_BRIDGE"
+	fresh_chain "$CLAW_FORWARD_CHAIN" FORWARD "$CLAW_BRIDGE"
 	ipt -A "$CLAW_FORWARD_CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
 	for ip in $PROXY_IPS; do
 		ipt -A "$CLAW_FORWARD_CHAIN" -p tcp -d "$ip" --dport 443 -j RETURN
 	done
 	for range in $BLOCKED; do
-		ipt -A "$CLAW_FORWARD_CHAIN" -d "$range" -j REJECT
+		ipt -A "$CLAW_FORWARD_CHAIN" -d "$range" -j DROP
 	done
 	ipt -A "$CLAW_FORWARD_CHAIN" -j RETURN
 
@@ -103,10 +107,10 @@ apply_isolated() {
 	# Traffic the container sends through the host (to the internet or to other hosts). Replies
 	# to connections made to it (an SSH session over Tailscale) are allowed first, since
 	# their destination is a tailnet address.
-	fresh_chain "$2" DOCKER-USER "$4"
+	fresh_chain "$2" FORWARD "$4"
 	ipt -A "$2" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
 	for range in $BLOCKED; do
-		ipt -A "$2" -d "$range" -j REJECT
+		ipt -A "$2" -d "$range" -j DROP
 	done
 	ipt -A "$2" -j RETURN
 
@@ -118,19 +122,34 @@ apply_isolated() {
 	echo "$1 egress rules applied for $4"
 }
 
+# Earlier versions put these chains in the filter table, where they stay until a reboot and would
+# keep rejecting a proxy whose address has since changed.
+remove_filter_rules() {
+	for rule in "$FORWARD_CHAIN DOCKER-USER $DEV_BRIDGE" "$INPUT_CHAIN INPUT $DEV_BRIDGE" \
+		"$CLAW_FORWARD_CHAIN DOCKER-USER $CLAW_BRIDGE" "$CLAW_INPUT_CHAIN INPUT $CLAW_BRIDGE" \
+		"$BRAIN_FORWARD_CHAIN DOCKER-USER $BRAIN_BRIDGE" "$BRAIN_INPUT_CHAIN INPUT $BRAIN_BRIDGE"; do
+		# shellcheck disable=SC2086
+		set -- $rule
+		while as_root iptables -w 5 -D "$2" -i "$3" -j "$1" 2>/dev/null; do :; done
+		as_root iptables -w 5 -F "$1" 2>/dev/null || true
+		as_root iptables -w 5 -X "$1" 2>/dev/null || true
+	done
+}
+
 apply() {
 	command -v iptables > /dev/null || { echo "iptables not found" >&2; exit 1; }
-	ipt -S DOCKER-USER > /dev/null 2>&1 || { echo "No DOCKER-USER chain: is Docker running?" >&2; exit 1; }
 
 	apply_isolated dev "$FORWARD_CHAIN" "$INPUT_CHAIN" "$DEV_BRIDGE"
 	apply_isolated brain "$BRAIN_FORWARD_CHAIN" "$BRAIN_INPUT_CHAIN" "$BRAIN_BRIDGE"
 	apply_claw
+	remove_filter_rules
 }
 
 remove() {
-	for rule in "$FORWARD_CHAIN DOCKER-USER $DEV_BRIDGE" "$INPUT_CHAIN INPUT $DEV_BRIDGE" \
-		"$CLAW_FORWARD_CHAIN DOCKER-USER $CLAW_BRIDGE" "$CLAW_INPUT_CHAIN INPUT $CLAW_BRIDGE" \
-		"$BRAIN_FORWARD_CHAIN DOCKER-USER $BRAIN_BRIDGE" "$BRAIN_INPUT_CHAIN INPUT $BRAIN_BRIDGE"; do
+	remove_filter_rules
+	for rule in "$FORWARD_CHAIN FORWARD $DEV_BRIDGE" "$INPUT_CHAIN INPUT $DEV_BRIDGE" \
+		"$CLAW_FORWARD_CHAIN FORWARD $CLAW_BRIDGE" "$CLAW_INPUT_CHAIN INPUT $CLAW_BRIDGE" \
+		"$BRAIN_FORWARD_CHAIN FORWARD $BRAIN_BRIDGE" "$BRAIN_INPUT_CHAIN INPUT $BRAIN_BRIDGE"; do
 		# shellcheck disable=SC2086
 		set -- $rule
 		while ipt -D "$2" -i "$3" -j "$1" 2>/dev/null; do :; done
@@ -144,9 +163,8 @@ install() {
 	as_root tee "/etc/systemd/system/$UNIT.service" > /dev/null <<UNITFILE
 [Unit]
 Description=centcom agent container egress rules (rules $RULES_ID)
-After=docker.service
-Requires=docker.service
-PartOf=docker.service
+# In place before any container can run; mangle rules need nothing from Docker.
+Before=docker.service
 
 [Service]
 Type=oneshot

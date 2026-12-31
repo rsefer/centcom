@@ -104,7 +104,7 @@ class DevIsolationTests(unittest.TestCase):
         for path in [ROOT / "services/openclaw/compose.yaml", ROOT / "docker-compose.westcom.yml"]:
             self.assertIn(f"com.docker.network.bridge.name: {bridge}", path.read_text(), path.name)
         allow = FIREWALL.index('-p tcp -d "$ip" --dport 443 -j RETURN')
-        self.assertLess(allow, FIREWALL.index('-A "$CLAW_FORWARD_CHAIN" -d "$range" -j REJECT'))
+        self.assertLess(allow, FIREWALL.index('-A "$CLAW_FORWARD_CHAIN" -d "$range" -j DROP'))
         self.assertIn('-A "$CLAW_INPUT_CHAIN" -j DROP', FIREWALL)
         self.assertIn("'dev|brain|openclaw'", RELOAD)
 
@@ -116,6 +116,11 @@ class DevIsolationTests(unittest.TestCase):
         self.assertRegex(FIREWALL, r'-A "\$3" -j DROP')
         self.assertRegex(FIREWALL, r'-A "\$2" -j RETURN')
         self.assertIn('apply_isolated dev "$FORWARD_CHAIN" "$INPUT_CHAIN" "$DEV_BRIDGE"', FIREWALL)
+
+    def test_the_firewall_drops_in_the_mangle_table_before_docker_starts(self):
+        # An ACCEPT that Tailscale or Docker adds to filter FORWARD cannot override a mangle DROP.
+        self.assertIn('as_root iptables -w 5 -t mangle "$@"', FIREWALL)
+        self.assertRegex(FIREWALL, r"(?m)^Before=docker\.service$")
 
     def test_the_firewall_unit_stops_without_waiting_on_itself(self):
         # `remove` runs `systemctl disable --now` on the unit; as its ExecStop it would wait

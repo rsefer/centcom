@@ -25,7 +25,8 @@ cut off from everything else here:
 - Only admins on the tailnet can reach ports 18092 (SSH, key only) and 18093 ([T3 Code](#t3-code),
   pairing required), and not the other hosts ([policy](networking.md)).
 
-The firewall is a systemd unit that reapplies the rules at boot and when Docker restarts. The same script
+The firewall is a systemd unit that applies the rules at boot, before Docker starts, in the `mangle`
+table, where no accept rule from Tailscale or Docker can override them. The same script
 filters [OpenClaw](applications.md#openclaw), which may also reach the proxy hosts on port 443.
 You install it once by hand (it needs sudo, which a deploy does not have). `make reload`
 then checks it before it starts the stack and stops if it is missing or was installed from
