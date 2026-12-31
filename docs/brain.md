@@ -14,9 +14,21 @@ becomes a "Review Brain" task in pm. Output goes to
 
 Runs read text written by other people, so the container has its own bridge (`brain0`) that
 `scripts/dev-firewall.sh` limits to the public internet, no ports, no bind mounts and no root.
-Its GitHub access is three deploy keys. `managed-settings.json`, root-owned in the image,
-denies writes to Calendar, Drive, Monarch and pm. These rules are a guardrail, not a sandbox:
-the Claude and pm logins are in the volume, where a shell command could use them.
+Its GitHub access is three deploy keys.
+
+That text can carry instructions for Claude, so `managed-settings.json`, root-owned in the
+image, limits what a run can do:
+
+- It runs in `dontAsk` mode, so anything not listed is refused.
+- Claude may read and edit the notes, read pm, Calendar and Monarch, and run `date`.
+- It has no `git`: `brain.sh` pulls before a run, then commits and pushes what a successful run
+  changed, with hooks off.
+- It cannot edit `AGENTS.md`, `CLAUDE.md` or `how-to.md`, which later runs follow.
+- Only the Calendar and Monarch connectors load.
+
+A new tool or `pm` command the brain needs has to be added there. A fooled run can still write
+false notes, so skim what it commits. These rules are not a sandbox, and egress is not limited
+beyond the firewall.
 
 ## Setting it up
 

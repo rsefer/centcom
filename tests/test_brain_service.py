@@ -2,8 +2,11 @@
 import datetime
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 
@@ -34,15 +37,82 @@ class IsolationTests(unittest.TestCase):
         self.assertIn('apply_isolated brain "$BRAIN_FORWARD_CHAIN" "$BRAIN_INPUT_CHAIN" "$BRAIN_BRIDGE"',
                       FIREWALL)
 
-    def test_the_permission_rules_are_root_owned_and_deny_writes(self):
+    def test_the_permission_rules_are_root_owned_and_allow_only_reads_and_notes(self):
         dockerfile = (ROOT / "services/brain/Dockerfile").read_text()
         self.assertLess(dockerfile.index("install -d -m 0755 /etc/claude-code"),
                         dockerfile.index("COPY --chmod=0644 managed-settings.json /etc/claude-code/"))
-        self.assertIn("jq -e .permissions.deny", (ROOT / "services/brain/brain.sh").read_text())
-        deny = json.loads((ROOT / "services/brain/managed-settings.json").read_text())["permissions"]["deny"]
-        for rule in ("mcp__claude_ai_Monarch__UpdateTransaction", "Bash(pm done:*)",
-                     "mcp__claude_ai_Google_Calendar__create_event"):
-            self.assertIn(rule, deny)
+        script = (ROOT / "services/brain/brain.sh").read_text()
+        self.assertIn("jq -e .permissions.allow", script)
+        self.assertIn("--permission-mode dontAsk", script)
+        self.assertNotIn("--allowedTools", script)
+        settings = json.loads((ROOT / "services/brain/managed-settings.json").read_text())
+        for key in ("allowManagedPermissionRulesOnly", "allowManagedMcpServersOnly", "disableAllHooks"):
+            self.assertIs(settings[key], True, key)
+        allow, deny = settings["permissions"]["allow"], settings["permissions"]["deny"]
+        for rule in allow:
+            # No git (it can run any command), no bare tool and no write through pm or a connector.
+            self.assertRegex(rule, r"^(Edit\(//home/brain/brain/\*\*\)|Bash\(date:\*\)"
+                                   r"|Bash\(pm (status|ls|show|url|search|clients|projects|project show|note ls|note show):\*\)"
+                                   r"|mcp__claude_ai_Google_Calendar__(list|search|get)_\w+"
+                                   r"|mcp__claude_ai_Monarch__(Get|List)\w+)$")
+        for name in ("AGENTS.md", "how-to.md", ".git/**"):
+            self.assertIn(f"Edit(//home/brain/brain/**/{name})", deny)
+
+
+class WrapperTests(unittest.TestCase):
+    """brain.sh against real repositories, with stand-ins for claude, flock and timeout."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        script = (ROOT / "services/brain/brain.sh").read_text()
+        rules = ROOT / "services/brain/managed-settings.json"
+        (self.root / "brain.sh").write_text(script.replace("/etc/claude-code/managed-settings.json", str(rules))
+                                            .replace("/home/brain", str(self.root)))
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        for name, body in {"flock": "exit 0", "timeout": 'shift; exec "$@"',
+                           "claude": 'echo note >> brain-personal/note.md; echo "{}"; exit "${CLAUDE_EXIT:-0}"'}.items():
+            (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+            (bin_dir / name).chmod(0o755)
+        self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", GIT_CONFIG_GLOBAL=os.devnull,
+                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                        GIT_COMMITTER_EMAIL="t@t")
+        for folder in ("", "brain-sefer-design", "brain-personal"):
+            origin = self.root / "origins" / (folder or "shared")
+            self.git("init", "-q", "--bare", "-b", "main", str(origin))
+            clone = self.root / "brain" / folder
+            self.git("clone", "-q", str(origin), str(clone))
+            (clone / ".gitignore").write_text("/brain-personal/\n/brain-sefer-design/\n")
+            self.git("-C", str(clone), "add", "-A")
+            self.git("-C", str(clone), "commit", "-qm", "start")
+            self.git("-C", str(clone), "push", "-qu", "origin", "HEAD")
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], env=self.env, check=True, capture_output=True, text=True).stdout
+
+    def brain(self, command, **env):
+        return subprocess.run(["sh", str(self.root / "brain.sh"), command], env={**self.env, **env},
+                              capture_output=True, text=True)
+
+    def pushed(self):
+        return self.git("-C", str(self.root / "origins/brain-personal"), "log", "--format=%s", "-1").strip()
+
+    def test_a_runs_changes_are_committed_and_pushed_without_running_hooks(self):
+        hook = self.root / "brain/brain-personal/.git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        result = self.brain("update")
+        self.assertEqual((result.returncode, result.stdout), (0, "{}\n"), result.stderr)
+        self.assertEqual(self.pushed(), "Update: scheduled run")
+        self.assertEqual(self.brain("unsaved").stdout, "")
+
+    def test_a_failed_run_is_not_committed(self):
+        self.assertEqual(self.brain("update", CLAUDE_EXIT="1").returncode, 1)
+        self.assertEqual(self.pushed(), "start")
+        self.assertIn("note.md", self.brain("unsaved").stdout)
 
 
 class RunTests(unittest.TestCase):
