@@ -109,7 +109,9 @@ set it back to `false` and deploy again. Keep signups closed.
 
 [OpenClaw](https://docs.openclaw.ai) runs on westcom at `https://openclaw.spaniel-dragon.ts.net`, so it is there when no laptop is. `https://openclaw.<VPN domain>` redirects to it. It holds your service logins.
 
-It is its own tailnet machine, using Tailscale Serve, so each person is signed in by their Tailscale login and gets their own profile with no token. **Every member of the tailnet can sign in**, and profiles are not a privacy boundary: everyone shares the agent, its connected accounts and its memory.
+It is its own tailnet machine, using Tailscale Serve, so each person is signed in by their Tailscale login and gets their own profile with no token. **Every member of the tailnet can sign in**, and profiles and roles are not a security boundary.
+
+Roles are set in OpenClaw, not this repo (`gateway.roles`, or **Settings → Team**). New people get `household`: only the shared agents, and other people's chats only when invited. `admin` has everything. The gateway token bypasses roles, so keep it to yourself.
 
 Its container reaches the public internet and, on the tailnet, only the proxy hosts on port 443: not the LAN, other containers, or anything else on the tailnet. Give it services by their `https://<name>.<VPN domain>` address.
 
