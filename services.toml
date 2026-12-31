@@ -273,6 +273,15 @@ placement = [{ host = "westcom", port = 18094 }]
 forwarded_headers = false
 checks = ["deploy", "failover"]
 
+# Widgets and MCP Apps load from a separate origin, served by the same container on its own port.
+[services.openclaw-apps]
+title = "OpenClaw widgets"
+container = "openclaw:18790"
+placement = [{ host = "westcom", port = 18095 }]
+forwarded_headers = false
+# Its root serves nothing, so an HTTP monitor would always fail.
+monitor = false
+
 # openclaw_home holds the settings, memory, sessions, service logins and the Claude login.
 # Stopped while archived so its SQLite databases are one consistent copy.
 [services.openclaw.backup]

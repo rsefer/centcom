@@ -17,6 +17,7 @@ services:
     command: ["openclaw-start"]
     environment:
       OPENCLAW_PUBLIC_URL: https://openclaw.${VPN_DOMAIN}
+      OPENCLAW_APPS_URL: https://openclaw-apps.${VPN_DOMAIN}
       OPENCLAW_NO_AUTO_UPDATE: "1"
       OPENCLAW_NO_RESPAWN: "1"
       OPENCLAW_DISABLE_BONJOUR: "1"

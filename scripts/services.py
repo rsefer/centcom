@@ -384,6 +384,8 @@ def compose_bindings(config, host):
             override=True, environment=environment,
             volumes=[f"{disk['path']}:/disks/{disk['name']}:ro,rslave" for disk in disks(config, host)])
     agent_binding(config, host, lines)
+    # One entry per container, since several services may be ports of the same one.
+    containers = {}
     for name, service in config["services"].items():
         if "container" not in service:
             continue
@@ -395,7 +397,12 @@ def compose_bindings(config, host):
         if "port" in placement:
             ports.append(f"{address}:{placement['port']}:{port}/tcp")
         if ports:
-            binding(container, service.get("compose", container), ports, override=name == "pihole")
+            entry = containers.setdefault(container, {
+                "directory": service.get("compose", container), "ports": [], "override": False})
+            entry["ports"] += ports
+            entry["override"] |= name == "pihole"
+    for container, entry in containers.items():
+        binding(container, entry["directory"], entry["ports"], override=entry["override"])
     return "\n".join(lines) + "\n"
 
 

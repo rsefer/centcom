@@ -153,6 +153,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "VAULT_UPSTREAM": f"{southcom}:18088",
                 "NUTRITION_UPSTREAM": f"{southcom}:18091",
                 "OPENCLAW_UPSTREAM": "100.64.0.4:18094",
+                "OPENCLAW_APPS_UPSTREAM": "100.64.0.4:18095",
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
@@ -168,6 +169,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "VAULT_UPSTREAM": "vaultwarden:80",
                 "NUTRITION_UPSTREAM": "nutrition:3000",
                 "OPENCLAW_UPSTREAM": "100.64.0.4:18094",
+                "OPENCLAW_APPS_UPSTREAM": "100.64.0.4:18095",
                 "STATUS_NORTHCOM_UPSTREAM": f"{northcom}:18086",
                 "STATUS_SOUTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
@@ -226,7 +228,7 @@ class ComposeConfigTests(unittest.TestCase):
         config = self.config("westcom")
         self.assertLessEqual({"beszel-agent", "status-agent", "dev", "openclaw"}, set(config["services"]))
         self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["openclaw"]["ports"]},
-                         {("100.64.0.4", "18094")})
+                         {("100.64.0.4", "18094"), ("100.64.0.4", "18095")})
         self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["dev"]["ports"]},
                          {("100.64.0.4", "18092"), ("100.64.0.4", "18093")})
 

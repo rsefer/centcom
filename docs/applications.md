@@ -116,6 +116,8 @@ Its container reaches the public internet and, on the tailnet, only the proxy ho
 3. Get the token: `docker exec -it openclaw openclaw gateway auth-token --show`.
 4. Open the address and enter it. Approve each new browser with the code it shows: `docker exec -it openclaw openclaw pair <code>`. For an app, run the `openclaw devices approve ...` command it shows through `docker exec openclaw`.
 
+Widgets and MCP Apps load from `https://openclaw-apps.<VPN domain>`, which proxies OpenClaw's sandbox port (18790). OpenClaw requires it to be a different origin from the app.
+
 Its settings, memory, sessions and logins are in the `openclaw_home` volume. To restore it: `docker compose stop openclaw`, `./scripts/restore.sh openclaw_home.tar.gz`, then `docker compose up -d`. The container is limited to 3 GB (`OPENCLAW_MEM_LIMIT`). Startup can take a minute or more, so `scripts/reload.sh` waits up to 180 seconds for it to report healthy before the post-deploy checks.
 
 The image (`services/openclaw/Dockerfile`) pins OpenClaw and Claude Code. Update them there, not from the app. It is backed up, logins included: set `BACKUP_AGE_RECIPIENT` for westcom so the off-site copy is [encrypted](backups.md#encrypting-off-site-copies).
