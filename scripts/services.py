@@ -31,7 +31,7 @@ CHECKS = ("deploy", "failover")
 GROUPS = ("tools", "home", "system")
 SERVICE_KEYS = {"title", "icon", "dashboard", "path", "container", "placement",
                 "tailnet", "checks", "optional", "proxy_path", "compose", "monitor", "backup",
-                "forwarded_headers", "redirect"}
+                "forwarded_headers"}
 BACKUP_KEYS = {"services", "stop", "volumes"}
 VOLUME_KEYS = {"name", "exclude", "expect_files", "expect_rows"}
 VOLUME_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -121,9 +121,6 @@ def validate(config):
                              "digits, slashes, underscores, dots or hyphens")
         if not isinstance(service.get("forwarded_headers", True), bool):
             raise ValueError(f"{name}: forwarded_headers must be true or false")
-        if "redirect" in service and ("container" not in service or not re.fullmatch(
-                r"https://[a-z0-9.-]+", str(service["redirect"]))):
-            raise ValueError(f"{name}: redirect must be an https://host URL on a container")
         if "container" in service:
             if (not isinstance(service["container"], str)
                     or not re.fullmatch(r"[a-z0-9][a-z0-9-]*:[0-9]+", service["container"])):
@@ -222,7 +219,7 @@ def upstreams(config, caddy_host):
     """Caddy upstream variables as seen from caddy_host."""
     values = {}
     for name, service in config["services"].items():
-        if "container" not in service or "redirect" in service:
+        if "container" not in service:
             continue
         placement = service["placement"]
         if any(p["host"] == caddy_host for p in placement):
@@ -387,6 +384,8 @@ def compose_bindings(config, host):
             override=True, environment=environment,
             volumes=[f"{disk['path']}:/disks/{disk['name']}:ro,rslave" for disk in disks(config, host)])
     agent_binding(config, host, lines)
+    # One entry per container, since several services may be ports of the same one.
+    containers = {}
     for name, service in config["services"].items():
         if "container" not in service:
             continue
@@ -398,7 +397,12 @@ def compose_bindings(config, host):
         if "port" in placement:
             ports.append(f"{address}:{placement['port']}:{port}/tcp")
         if ports:
-            binding(container, service.get("compose", container), ports, override=name == "pihole")
+            entry = containers.setdefault(container, {
+                "directory": service.get("compose", container), "ports": [], "override": False})
+            entry["ports"] += ports
+            entry["override"] |= name == "pihole"
+    for container, entry in containers.items():
+        binding(container, entry["directory"], entry["ports"], override=entry["override"])
     return "\n".join(lines) + "\n"
 
 
@@ -449,10 +453,6 @@ def caddy_routes(config):
                   "    rewrite /live-status /index.html", "    encode zstd gzip", "    file_server",
                   "  }", "}"])
     for name, service in config["services"].items():
-        if "redirect" in service:
-            lines.extend(["", "%s.{$VPN_DOMAIN} {" % name, "  import access_log",
-                          f"  redir {service['redirect']}{{uri}}", "}"])
-            continue
         proxy = (f"import ts_upstream {service['tailnet']}" if "tailnet" in service
                  else "reverse_proxy {$%s_UPSTREAM}" % env_name(name))
         if not service.get("forwarded_headers", True):

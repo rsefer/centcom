@@ -20,8 +20,8 @@
 //   18091        southcom OpenNutrition, read directly by the other Caddy
 //   18092        dev: SSH into the dev container (westcom), admins only, not Pi to Pi
 //   18093        dev: T3 Code server (westcom), admins only, not Pi to Pi
-//   tag:openclaw 443, 18790  OpenClaw's own node (its app and widgets), members. It is granted
-//                nothing as a source.
+//   18094        westcom OpenClaw, read directly by the Caddys
+//   18095        westcom OpenClaw widgets, read directly by the Caddys
 //   tag:dev 443  dev's own Rex node (the Rex apps), admins only. It is granted nothing as a source.
 //   445          Time Machine file sharing (westcom), admins only
 //   45876        Beszel agent (hub -> northcom, eastcom, westcom)
@@ -33,7 +33,6 @@
 		"tag:server":           ["autogroup:admin"],
 		"tag:docktail-host":    ["autogroup:admin"],
 		"tag:dev":              ["autogroup:admin"],
-		"tag:openclaw":         ["autogroup:admin"],
 		"tag:docktail-service": ["tag:docktail-host"],
 	},
 
@@ -63,7 +62,7 @@
 		{
 			"src": ["autogroup:admin"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:22", "tcp:445", "tcp:18081-18087", "tcp:18090", "tcp:18092", "tcp:18093"],
+			"ip":  ["tcp:22", "tcp:445", "tcp:18081-18087", "tcp:18090", "tcp:18092", "tcp:18093", "tcp:18094", "tcp:18095"],
 		},
 		// Admin only: the Rex app and CLI reaching dev's Rex node. tag:dev is never a source
 		// below, so a node key stolen from inside the container reaches nothing but DNS and
@@ -73,17 +72,11 @@
 			"dst": ["tag:dev"],
 			"ip":  ["tcp:443"],
 		},
-		// Members -> OpenClaw, which signs each in by their Tailscale login.
-		{
-			"src": ["autogroup:member"],
-			"dst": ["tag:openclaw"],
-			"ip":  ["tcp:443", "tcp:18790"],
-		},
 		// Pi <-> Pi: Caddy upstreams, status agents, Nebula Sync, Beszel hub.
 		{
 			"src": ["tag:centcom"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:18081-18091", "tcp:45876"],
+			"ip":  ["tcp:18081-18091", "tcp:18094", "tcp:18095", "tcp:45876"],
 		},
 		// Caddy -> tailnet HTTPS machines it proxies.
 		{
@@ -155,21 +148,15 @@
 	// Evaluated on save; a failing test rejects the policy.
 	"tests": [
 		{
-			// OpenClaw's node: the DNS and Caddy grants for tagged devices are all it has.
-			"src":    "tag:openclaw",
-			"accept": ["tag:centcom:53", "tag:centcom:443"],
-			"deny":   ["tag:centcom:22", "tag:centcom:18086", "ai:443", "home-assistant:22", "tag:dev:443"],
-		},
-		{
 			// Rob's MacBook (admin)
 			"src":    "100.82.246.100",
-			"accept": ["tag:centcom:22", "tag:centcom:53", "tag:centcom:443", "tag:centcom:18081", "tag:centcom:18092", "tag:centcom:18093", "tag:centcom:445", "tag:dev:443", "tag:openclaw:443", "tag:openclaw:18790", "ai:443", "home-assistant:22"],
+			"accept": ["tag:centcom:22", "tag:centcom:53", "tag:centcom:443", "tag:centcom:18081", "tag:centcom:18092", "tag:centcom:18093", "tag:centcom:445", "tag:dev:443", "ai:443", "home-assistant:22"],
 			"deny":   ["tag:centcom:3306", "tag:centcom:45876", "tag:dev:22"],
 		},
 		{
 			// Kathryn's MacBook Air (member, not admin)
 			"src":    "100.64.225.122",
-			"accept": ["tag:centcom:53", "tag:centcom:443", "tag:openclaw:443", "tag:openclaw:18790"],
+			"accept": ["tag:centcom:53", "tag:centcom:443"],
 			"deny":   ["tag:centcom:445", "tag:centcom:22", "tag:centcom:18081", "tag:centcom:18090", "tag:centcom:18092", "tag:centcom:18093", "tag:dev:443", "home-assistant:22"],
 		},
 		{

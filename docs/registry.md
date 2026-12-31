@@ -58,8 +58,6 @@ or duplicate host port binding is needed.
 `path` is only the dashboard/health-probe path. Set `proxy_path` to restrict
 proxying to an exact path (for example `/mcp`); all other paths then return 404.
 Omit it to proxy the entire site, including Pi-hole outside `/admin/`.
-Set `redirect` on a container that is its own tailnet machine: the hostname then
-sends people to that URL, and the container needs no published port.
 `make test` verifies generation and routing without requiring committed output.
 The Caddyfile has no upstream defaults, so a missing variable fails loudly.
 `make deploy` generates routes, upstreams and dashboard data on each host before

@@ -107,18 +107,16 @@ set it back to `false` and deploy again. Keep signups closed.
 
 ## OpenClaw
 
-[OpenClaw](https://docs.openclaw.ai) runs on westcom at `https://openclaw.spaniel-dragon.ts.net`, so it is there when no laptop is. `https://openclaw.<VPN domain>` redirects to it. It holds your service logins.
-
-It is its own tailnet machine, using Tailscale Serve, so each person is signed in by their Tailscale login and gets their own profile with no token. **Every member of the tailnet can sign in**, and profiles and roles are not a security boundary.
-
-Roles are set in OpenClaw, not this repo (`gateway.roles`, or **Settings → Team**). New people get `household`: only the shared agents, and other people's chats only when invited. `admin` has everything. The gateway token bypasses roles, so keep it to yourself.
+[OpenClaw](https://docs.openclaw.ai) runs on westcom at `https://openclaw.<VPN domain>`, so it is there when no laptop is. It holds your service logins, so treat its token like a password.
 
 Its container reaches the public internet and, on the tailnet, only the proxy hosts on port 443: not the LAN, other containers, or anything else on the tailnet. Give it services by their `https://<name>.<VPN domain>` address.
 
 1. `make policy-apply`. Install the firewall once on westcom (it asks for the sudo password): `ssh -t westcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Then `make deploy`, which stops if the rules are missing or out of date.
 2. Sign Claude in once on westcom: `docker exec -it openclaw claude auth login`.
-3. Join the tailnet once: `docker exec -it openclaw tailscale up --hostname=openclaw --advertise-tags=tag:openclaw --accept-dns=false`, open the link it prints, then `docker restart openclaw`.
-4. Open the address. The gateway token (`docker exec -it openclaw openclaw gateway auth-token --show`) is only needed by clients that do not come through Tailscale; they share one "Owner" profile.
+3. Get the token: `docker exec -it openclaw openclaw gateway auth-token --show`.
+4. Open the address and enter it. Approve each new browser with the code it shows: `docker exec -it openclaw openclaw pair <code>`. For an app, run the `openclaw devices approve ...` command it shows through `docker exec openclaw`.
+
+Widgets and MCP Apps load from `https://openclaw-apps.<VPN domain>`, which proxies OpenClaw's sandbox port (18790). OpenClaw requires it to be a different origin from the app.
 
 Its settings, memory, sessions and logins are in the `openclaw_home` volume. To restore it: `docker compose stop openclaw`, `./scripts/restore.sh openclaw_home.tar.gz`, then `docker compose up -d`. The container is limited to 3 GB (`OPENCLAW_MEM_LIMIT`). Startup can take a minute or more, so `scripts/reload.sh` waits up to 180 seconds for it to report healthy before the post-deploy checks.
 

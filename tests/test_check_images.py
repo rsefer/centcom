@@ -111,8 +111,7 @@ class CheckImagesTests(unittest.TestCase):
         _, behind, unchecked = images.analyze({"a": images.parse(line)}, releases)
         self.assertEqual(unchecked, [])
         self.assertEqual([line.split(":")[0] for line in behind],
-                         ["openclaw", "claude-code (OpenClaw)", "tailscale (OpenClaw)",
-                          "caddy-dns/route53"])
+                         ["openclaw", "claude-code (OpenClaw)", "caddy-dns/route53"])
         self.assertTrue(all("upstream has 9999.1.1" in line for line in behind))
 
     def test_every_pinned_image_in_use_is_tracked_or_floating(self):

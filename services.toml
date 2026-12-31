@@ -262,16 +262,25 @@ container = "beszel:8090"
 placement = [{ host = "southcom", port = 18090 }]
 checks = ["deploy", "failover"]
 
-# OpenClaw names each person from their Tailscale login, which only Tailscale Serve can tell it,
-# so it is its own tailnet machine and this hostname only sends people there.
 [services.openclaw]
 title = "OpenClaw"
 icon = "images/openclaw.svg"
 dashboard = "tools"
 container = "openclaw:18789"
-redirect = "https://openclaw.spaniel-dragon.ts.net"
-placement = [{ host = "westcom" }]
+placement = [{ host = "westcom", port = 18094 }]
+# Every client reaches Caddy, and Caddy reaches westcom, as a Docker gateway address. OpenClaw
+# refuses a proxy it cannot tell from its client, so it gets no headers naming one.
+forwarded_headers = false
 checks = ["deploy", "failover"]
+
+# Widgets and MCP Apps load from a separate origin, served by the same container on its own port.
+[services.openclaw-apps]
+title = "OpenClaw widgets"
+container = "openclaw:18790"
+placement = [{ host = "westcom", port = 18095 }]
+forwarded_headers = false
+# Its root serves nothing, so an HTTP monitor would always fail.
+monitor = false
 
 # openclaw_home holds the settings, memory, sessions, service logins and the Claude login.
 # Stopped while archived so its SQLite databases are one consistent copy.
