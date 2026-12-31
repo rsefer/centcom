@@ -35,7 +35,7 @@ services:
 
   openclaw:
     extends:
-      file: services/caddy/generated/westcom.compose.yaml
+      file: services/openclaw/compose.yaml
       service: openclaw
     # OpenClaw shows this as its name; without it, the container ID.
     hostname: openclaw-westcom

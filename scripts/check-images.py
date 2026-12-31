@@ -72,6 +72,8 @@ PINS = (
      r"ghcr\.io/openclaw/openclaw:([\d.]+)", "openclaw/openclaw", r"^v(\d[\d.]*)$"),
     ("claude-code (OpenClaw)", "centcom-openclaw", "services/openclaw/Dockerfile",
      r"claude-code@([\d.]+)", "anthropics/claude-code", r"^v(\d[\d.]*)$"),
+    ("tailscale (OpenClaw)", "centcom-openclaw", "services/openclaw/Dockerfile",
+     r"tailscale/tailscale:v([\d.]+)", "tailscale/tailscale", r"^v(\d[\d.]*)$"),
     ("caddy-dns/route53", "centcom/caddy-route53", "services/caddy/Dockerfile",
      r"caddy-dns/route53@v([\d.]+)", "caddy-dns/route53", r"^v(\d[\d.]*)$"),
 )

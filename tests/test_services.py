@@ -225,6 +225,8 @@ class RepositoryTests(unittest.TestCase):
             block = re.search(rf"^{name}\.\{{\$VPN_DOMAIN\}} \{{\n(.*?)^\}}", caddyfile, re.M | re.S)
             if "tailnet" in service:
                 self.assertIn(f"import ts_upstream {service['tailnet']}\n", block.group(1))
+            elif "redirect" in service:
+                self.assertIn(f"redir {service['redirect']}{{uri}}\n", block.group(1))
             else:
                 self.assertIn("{$%s_UPSTREAM}" % registry.env_name(name), block.group(1))
 

@@ -1,6 +1,6 @@
-# OpenClaw (https://docs.openclaw.ai): the always-on assistant, reached through Caddy. Its
-# settings, memory, service logins and the Claude login all live in openclaw_home. Sign-in
-# needs the gateway token, and each new browser or app must also be approved
+# OpenClaw (https://docs.openclaw.ai): the always-on assistant, its own tailnet machine. Its
+# settings, memory, service logins, Tailscale identity and the Claude login all live in
+# openclaw_home. Tailscale Serve signs each person in by their Tailscale login
 # (docs/applications.md#openclaw). It runs agents, so scripts/dev-firewall.sh limits its own
 # network to the public internet and the proxy hosts, where its MCP servers are.
 services:
@@ -16,8 +16,7 @@ services:
     container_name: openclaw
     command: ["openclaw-start"]
     environment:
-      OPENCLAW_PUBLIC_URL: https://openclaw.${VPN_DOMAIN}
-      OPENCLAW_APPS_URL: https://openclaw-apps.${VPN_DOMAIN}
+      OPENCLAW_PUBLIC_URL: https://openclaw.spaniel-dragon.ts.net
       OPENCLAW_NO_AUTO_UPDATE: "1"
       OPENCLAW_NO_RESPAWN: "1"
       OPENCLAW_DISABLE_BONJOUR: "1"
@@ -31,7 +30,7 @@ services:
     mem_limit: ${OPENCLAW_MEM_LIMIT:-3g}
     pids_limit: 1024
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18789/healthz"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18789/healthz && tailscale status --json > /dev/null"]
       interval: 30s
       timeout: 10s
       retries: 3
