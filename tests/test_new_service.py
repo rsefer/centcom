@@ -68,7 +68,6 @@ class NewServiceTests(unittest.TestCase):
         self.assertIn("  notes_data:", volumes)
         self.assertTrue((self.root / "services/caddy/www/public/images/notes.svg").is_file())
         self.assertIn("## Notes", (self.root / "docs/applications.md").read_text())
-        self.assertRegex((self.root / "docs/hosts.md").read_text(), r"(?m)^\| southcom \|.*, Notes \|$")
 
     def test_a_stateless_app_has_no_volume_and_no_backup(self):
         self.assertEqual(self.scaffold("--stateless").returncode, 0)

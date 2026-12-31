@@ -28,27 +28,21 @@ wait_for_docker() {
 
 wait_for_docker 180
 
+# No deadline: every published port binds to the Tailscale IP, and nothing else starts the stack
+# later, so giving up would leave it down until someone noticed (a router slow after a power cut).
 wait_for_tailscale() {
-	timeout_seconds="${1:-180}"
-	start_time="$(date +%s)"
-
-	while true; do
-		if tailscale_ip="$(tailscale ip -4 2>/dev/null)" && [ -n "$tailscale_ip" ]; then
-			echo "Tailscale is ready at $tailscale_ip"
-			return 0
+	waited=0
+	until tailscale_ip="$(tailscale ip -4 2>/dev/null)" && [ -n "$tailscale_ip" ]; do
+		if [ $((waited % 300)) -eq 0 ]; then
+			echo "Waiting for Tailscale"
 		fi
-
-		now="$(date +%s)"
-		if [ $((now - start_time)) -ge "$timeout_seconds" ]; then
-			echo "Tailscale did not become ready in ${timeout_seconds}s"
-			return 1
-		fi
-
 		sleep 3
+		waited=$((waited + 3))
 	done
+	echo "Tailscale is ready at $tailscale_ip"
 }
 
-wait_for_tailscale 180
+wait_for_tailscale
 
 python3 scripts/services.py generate
 

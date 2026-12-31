@@ -6,7 +6,6 @@ Writes the files every host starts from, so only provisioning is left:
   docker-compose.<host>.yml   status agent and Beszel agent
   services.toml               the host, last in dashboard order
   .env.sample                 TAILSCALE_IP_<HOST> when it is not there yet
-  docs/hosts.md               a row in the host table
   README.md                   the redrawn host diagram
 
 Nothing is written unless every change can be made and the new registry validates.
@@ -81,16 +80,6 @@ def add_to_env_sample(text, ip_var):
     return "\n".join(lines)
 
 
-def add_to_hosts_doc(text, host):
-    """A table row after the last host's; None when the table is not found."""
-    rows = list(re.finditer(r"^\| \w+ \| `docker-compose\.\w+\.yml` \|.*\|$", text, re.M))
-    if not rows:
-        return None
-    row = f"| {host} | `docker-compose.{host}.yml` | Beszel agent, status agent |"
-    end = rows[-1].end()
-    return text[:end] + "\n" + row + text[end:]
-
-
 def plan(host, root):
     """Every file to write, as path -> text. Raises Refusal before anything is written."""
     services = load_services()
@@ -110,12 +99,8 @@ def plan(host, root):
     }
     env_sample = root / ".env.sample"
     changes[env_sample] = add_to_env_sample(env_sample.read_text(), ip_var)
-    hosts_doc = root / "docs" / "hosts.md"
-    updated = add_to_hosts_doc(hosts_doc.read_text(), host)
-    if updated is not None:
-        changes[hosts_doc] = updated
     services.validate(tomllib.loads(changes[registry_path]))
-    return changes, ip_var, updated is None
+    return changes, ip_var
 
 
 def main(argv):
@@ -126,7 +111,7 @@ def main(argv):
     args = parser.parse_args(argv)
     root = args.root
     try:
-        changes, ip_var, hosts_doc_missed = plan(args.host, root)
+        changes, ip_var = plan(args.host, root)
     except (Refusal, ValueError, OSError, tomllib.TOMLDecodeError) as error:
         print(f"add-host: {error}", file=sys.stderr)
         return 1
@@ -141,13 +126,10 @@ def main(argv):
 
     print(f"\n{args.host} is added. Still to do:")
     todo = ["Add the services it runs to docker-compose.{0}.yml (extend the generated file, as the other "
-            "hosts do) and to their placement in services.toml; the host table in docs/hosts.md "
-            "lists what it runs.".format(args.host),
+            "hosts do) and to their placement in services.toml, then run `make diagram`.".format(args.host),
             "Run `make generate && make test`, commit and push to main.",
             f"Run `make new-host HOST={args.host}`: it provisions the Pi and records {ip_var}."
             "The next hub host deploy adds it to Beszel (`make new-host` runs one)."]
-    if hosts_doc_missed:
-        todo.insert(1, "Add the host to the table in docs/hosts.md (no table was found).")
     for number, item in enumerate(todo, 1):
         print(f"  {number}. {item}")
     return 0

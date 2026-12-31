@@ -24,8 +24,7 @@ have key expiry disabled, so tagging is also how the servers stop expiring.
 - Clients (members and tagged devices): DNS 53, Caddy 80/443. Admins only: SSH 22
   and the direct app, status and Beszel ports. Pis reach each other only on the
   upstream, status and Beszel-agent ports.
-- It does not know about other tagged devices (Apple TVs, Home Assistant, ...).
-  Merge it into the existing policy rather than replacing it, and keep the `tests`.
+- It is the whole tailnet policy, so it also covers other devices. Keep the `tests`.
 
 Policy updates go through the Tailscale API from your workstation (not the Pis).
 Create an OAuth client with only the `policy_file` scope (admin console, Settings >
@@ -36,20 +35,6 @@ OAuth clients), put `TS_OAUTH_CLIENT_ID` and
 - `make policy-check` runs Tailscale's validation and the `tests` block (read-only).
 - `make policy-apply` validates, shows the diff, asks, then replaces the live policy.
   It sends the ETag it diffed, so a concurrent console edit makes the write fail.
-
-`policy-apply` replaces the whole policy. On the first run, read `make policy-diff`
-and merge anything you want to keep into the file.
-
-Rollout, in this order (a node can only take a tag the policy lets you own):
-
-1. Merge the policy in the admin console, keeping the existing allow-all grant for now.
-2. For each already-enrolled Pi, tag it in the admin console (Machines > ... > Edit ACL
-   tags > `tag:centcom`). `tailscale set` has no tag flag, and `tailscale up
-   --advertise-tags` demands every non-default flag again. Then run
-   `sh scripts/configure-routing.sh 192.168.4.0/22` on the Pi; it warns if the tag is missing.
-3. Confirm each Pi shows the tag and "Expiry disabled" in the admin console, and
-   `make check-hosts` and `make check-services` still pass.
-4. Remove the allow-all grant, then re-check DNS and a service URL from a phone.
 
 For a fresh Pi, authenticate with
 `sudo tailscale up --advertise-tags=tag:centcom --advertise-exit-node`, then run
@@ -123,10 +108,10 @@ forwarding, so no name depends on it.
 - Custom Tailscale nameservers can cause a troubleshooting loop if DNS is unavailable. Before enabling them, verify both Pi-hole resolvers and retain a way to restore DNS or connect by IP.
 - To avoid creating an A record for every service, add one wildcard A record in Route 53:
 	- Record name: `*.<subdomain>` when the hosted zone is the parent domain (for `VPN_DOMAIN=vpn.example.com` in the `example.com` zone, that is `*.vpn`), or `*` when the hosted zone is `${VPN_DOMAIN}` itself.
-	- Value: the `centcom` Tailscale IPv4 address from `tailscale ip -4`.
+	- Value: the primary proxy's Tailscale IPv4 address from `tailscale ip -4`.
 	- TTL: 300 seconds is a reasonable value.
-- The wildcard makes new one-level hostnames such as `rss.${VPN_DOMAIN}` resolve to `centcom`. Existing exact records take precedence and can be removed after confirming the wildcard works.
-- DNS only resolves the hostname; Caddy routes requests to the services. Caddy reaches an application on another host over Tailscale. Caddy's HTTP/HTTPS ports and Pi-hole's DNS ports bind only to northcom's Tailscale IP. The Pi-hole web UI has no directly published port; app upstream ports are reachable directly over Tailscale.
+- The wildcard makes new one-level hostnames such as `rss.${VPN_DOMAIN}` resolve to the primary proxy. Existing exact records take precedence and can be removed after confirming the wildcard works.
+- DNS only resolves the hostname; Caddy routes requests to the services. Caddy reaches an application on another host over Tailscale. Each proxy and Pi-hole host binds those ports to its own Tailscale IP. App upstream ports are reachable directly over Tailscale.
 
 ## Public trusted TLS (DNS challenge)
 - This repo is configured for DNS-01 ACME via Route53 so `*.${VPN_DOMAIN}` can use publicly trusted certificates.

@@ -25,13 +25,6 @@ fi
 # --- Hardware watchdog -------------------------------------------------------
 # Raspberry Pi OS already ships /usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf
 # (RuntimeWatchdogSec=1m), so systemd pets /dev/watchdog and a hung host resets.
-# Remove the drop-in an earlier version of this script wrote; it sorted before
-# the OS file and never took effect.
-if [ -e /etc/systemd/system.conf.d/10-watchdog.conf ]; then
-  sudo rm /etc/systemd/system.conf.d/10-watchdog.conf
-  sudo systemctl daemon-reexec
-fi
-
 # Other systems (plain Debian on a PC) leave it off, so turn it on there.
 if [ -e /usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf ]; then
   :

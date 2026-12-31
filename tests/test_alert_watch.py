@@ -335,6 +335,28 @@ class Probes(unittest.TestCase):
         self.assertEqual(rows["app:rss"]["confirm"], 3)
 
 
+class ContainerRows(unittest.TestCase):
+    NOW = 1_800_000_000
+
+    def active(self, state="running", health="", restarts=0, age=3600):
+        started = datetime.datetime.fromtimestamp(self.NOW - age, datetime.timezone.utc)
+        container = ("app", state, health, restarts, started.strftime("%Y-%m-%dT%H:%M:%S.123456789Z"))
+        row, = watch.container_rows([container], "southcom", self.NOW)
+        return row["active"]
+
+    def test_restarting_unhealthy_and_crash_looping_containers_alert(self):
+        self.assertTrue(self.active(state="restarting"))
+        self.assertTrue(self.active(health="unhealthy"))
+        self.assertTrue(self.active(health="starting"))
+        self.assertTrue(self.active(restarts=4, age=60))
+
+    def test_healthy_stopped_and_long_recovered_containers_do_not(self):
+        self.assertFalse(self.active(health="healthy"))
+        self.assertFalse(self.active())
+        self.assertFalse(self.active(state="exited"))
+        self.assertFalse(self.active(restarts=4, age=3600))
+
+
 class SshRows(unittest.TestCase):
     CONFIG = {"ssh": {"westcom": [{"name": "dev", "label": "Dev", "port": 18092}]}}
 

@@ -45,5 +45,6 @@ The backups stay on the drive. Wait for any running backup to finish.
 
 1. On the old host, from `~/centcom`: `./scripts/setup-timemachine.sh --detach`
 2. Move the drive, then on the new host: `./scripts/setup-timemachine.sh --attach`
-3. Here: `make move-timemachine HOST=<new>`, then `make test`, commit, push and `make deploy`.
+3. Here: move the `timemachine` service to `docker-compose.<new>.yml` and rename `[[disks.<old>]]` to
+   `[[disks.<new>]]` in `services.toml`, then `make diagram`, `make test`, commit, push and `make deploy`.
 4. On the Mac, add the disk again as `smb://<new>/<share>` and choose to use the existing backup.

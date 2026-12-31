@@ -22,6 +22,7 @@ Every host checks itself:
   filesystem are one alert. It clears below 80%.
 * SSH server down: each services.toml [ssh] entry on the host (dev) must send an
   SSH banner; the tailnet policy keeps other hosts off that port.
+* failing containers: restarting, unhealthy or never becoming healthy.
 * agent egress firewall: on a host that runs dev or OpenClaw, `dev-firewall.sh
   check` passes (its unit is active and matches the current rules).
 * restore drill overdue: $BACKUP_ROOT/.last-drill (written by scripts/restore-drill.py,
@@ -323,6 +324,48 @@ def firewall_rows(config, host, check=check_firewall):
              "detail": f"The containers running agents on {host} may be unfiltered:\n  {error}",
              "recovered": f"The agent egress firewall on {host} is in place again.",
              "confirm": PROBE_CONFIRM, "remind": PROBE_REMIND}]
+
+
+def container_states():
+    """Each of this project's containers as (name, state, health, restarts, started); [] when
+    Docker cannot be asked (the application probes report a host whose Docker is down)."""
+    template = ("{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}"
+                "\t{{.RestartCount}}\t{{.State.StartedAt}}")
+    try:
+        ids = subprocess.run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=centcom"],
+                             capture_output=True, text=True, timeout=60, check=True).stdout.split()
+        if not ids:
+            return []
+        # A container removed since it was listed fails the command but not the others' lines.
+        output = subprocess.run(["docker", "inspect", "--format", template, *ids],
+                                capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [(name.lstrip("/"), state, health, int(restarts), started)
+            for name, state, health, restarts, started in
+            (line.split("\t") for line in output.splitlines() if line.count("\t") == 4)]
+
+
+def container_rows(containers, host, now):
+    """One row per container: restarting, not healthy, or restarted by Docker just now.
+
+    "starting" counts, as self-heal restarts an unhealthy container before three runs could see it
+    unhealthy. A stopped container does not: backups and people stop them on purpose.
+    """
+    rows = []
+    for name, state, health, restarts, started in containers:
+        problem = None
+        if state == "restarting":
+            problem = "is restarting over and over"
+        elif state == "running" and health in ("unhealthy", "starting"):
+            problem = f"is not healthy (health: {health})"
+        elif state == "running" and restarts and now - parse_time(started[:19] + "+00:00").timestamp() < 600:
+            problem = f"keeps restarting ({restarts} times so far)"
+        rows.append({"key": f"container:{name}", "label": f"{name} failing", "active": problem is not None,
+                     "detail": f"The container {name} on {host} {problem}. Look at `docker logs {name}`.",
+                     "recovered": f"The container {name} on {host} is running normally again.",
+                     "confirm": PROBE_CONFIRM, "remind": PROBE_REMIND})
+    return rows
 
 
 def failover_row(directory, now, first_seen, host):
@@ -662,6 +705,7 @@ def run(args, directory):
         p["host"] for p in config["services"].get("vaultwarden", {}).get("placement", [])})
     rows = local_rows(env, state, now, host, vault=vault,
                       extra_disks=registry.disks(config, host) if config else ())
+    rows += container_rows(container_states(), host, now)
     if config:
         try:
             rows += ssh_rows(config, env, host)

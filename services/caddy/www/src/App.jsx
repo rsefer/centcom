@@ -45,43 +45,35 @@ const SERVICES = [...TOOLS_SERVICES, ...HOME_SERVICES, ...SYSTEM_SERVICES];
 const STATUS_HOSTS = registry.hosts;
 const STATUS_SERVICES = SERVICES.filter(({ service }) => service).map(({ service }) => service);
 
+async function fetchJson(url) {
+	const response = await fetch(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+	if (!response.ok) {
+		throw new Error(`HTTP ${response.status}`);
+	}
+	return response.json();
+}
+
 async function fetchHostStatus(host) {
-	const controller = new AbortController();
-	const timeout = setTimeout(() => controller.abort(), 15000);
 	try {
-		const response = await fetch(`/status/${host}`, { signal: controller.signal, cache: 'no-store' });
-		if (!response.ok) {
-			throw new Error(`HTTP ${response.status}`);
-		}
-		const data = await response.json();
+		const data = await fetchJson(`/status/${host}`);
 		if (data.host !== host) {
 			throw new Error('Unexpected status host');
 		}
 		return { host: data.host, data };
 	} catch (error) {
 		return { host, error: error.message };
-	} finally {
-		clearTimeout(timeout);
 	}
 }
 
 async function fetchApplications() {
-	const controller = new AbortController();
-	const timeout = setTimeout(() => controller.abort(), 15000);
 	try {
-		const response = await fetch('/status/applications', { signal: controller.signal, cache: 'no-store' });
-		if (!response.ok) {
-			throw new Error(`HTTP ${response.status}`);
-		}
-		const data = await response.json();
+		const data = await fetchJson('/status/applications');
 		if (!data.applications || typeof data.applications !== 'object') {
 			throw new Error('Invalid application status');
 		}
 		return { applications: data.applications };
 	} catch (error) {
 		return { error: error.message };
-	} finally {
-		clearTimeout(timeout);
 	}
 }
 
@@ -290,10 +282,6 @@ function OperationalStatus({ status, applicationStatus }) {
 					</Grid>
 				</Card>
 			)}
-			<Text as="p" size="1" color="gray" mt="4">
-				Hosts are checked through their status agents. An application is reachable when its HTTPS URL answers
-				through the active proxy (redirects and sign-in prompts count); that does not prove it is healthy.
-			</Text>
 		</Box>
 	);
 }

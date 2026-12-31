@@ -33,7 +33,6 @@ class AddHostTests(unittest.TestCase):
         self.assertIn("file: services/caddy/generated/midcom.compose.yaml", compose)
         self.assertIn('LISTEN: "${TAILSCALE_IP_MIDCOM:?Set TAILSCALE_IP_MIDCOM}:45876"', compose)
         self.assertIn("TAILSCALE_IP_MIDCOM=\n", (self.root / ".env.sample").read_text())
-        self.assertIn("| midcom | `docker-compose.midcom.yml` |", (self.root / "docs/hosts.md").read_text())
         self.assertIn("MIDCOM", (self.root / "README.md").read_text())
 
     def test_the_new_host_passes_the_registry_host_and_diagram_tests(self):

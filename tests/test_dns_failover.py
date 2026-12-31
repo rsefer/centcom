@@ -139,6 +139,18 @@ class MainSurvivesNetworkErrors(unittest.TestCase):
             self.assertEqual(state["api_failures"], 2)
             self.assertIn("northcom", state["hosts"])
 
+    def test_a_lost_response_to_turning_override_off_is_remembered(self):
+        import json, tempfile, unittest.mock as mock
+        live = {"nameservers": [{"address": N}], "preferences": {"overrideLocalDNS": True}}
+        post = mock.Mock(side_effect=TimeoutError("no response"))
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(failover, "tailscale_settings", return_value={}), \
+             mock.patch.object(failover, "plan", return_value=(
+                 {"preferences": {"overrideLocalDNS": False}}, ["override off"])):
+            self.run_main(directory, lambda config: (lambda: live, post))
+            state = json.loads((Path(directory) / "state.json").read_text())
+        self.assertTrue(state["script_disabled"])
+
     def test_a_truncated_state_file_is_replaced_instead_of_crashing_every_run(self):
         import json, tempfile, urllib.error
         with tempfile.TemporaryDirectory() as directory:

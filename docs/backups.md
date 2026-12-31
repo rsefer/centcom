@@ -87,7 +87,7 @@ Jobs > Reindex.
 
 Not covered: `.env` (it is not in backups, and an `env` file in an older one is ignored: `make new-host` writes it from
 1Password, which is the source of truth), the encrypted Vaultwarden backup (decrypt it
-and use `restore.sh`, see below), `dev_home` and the Time Machine drive.
+and use `restore.sh`, see below), `dev_home`, `brain_home` and the Time Machine drive.
 `restore.sh` still restores one archive at a time.
 
 ## Vaultwarden encrypted backup

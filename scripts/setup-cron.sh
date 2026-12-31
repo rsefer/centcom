@@ -26,12 +26,6 @@ ensure_job() {
 	fi
 }
 
-# Each host used to email its own image report; drop that job so only the digest is sent.
-if crontab -l 2>/dev/null | grep -F "check-images.py --local --email" > /dev/null; then
-	crontab -l | grep -vF "check-images.py --local --email" | crontab - || exit 1
-	echo "✓ Removed the per-host image email job."
-fi
-
 ensure_job "Reboot recovery" "@reboot" "~/centcom/scripts/boot-recover.sh >> ~/centcom/boot-recover.log 2>&1"
 ensure_job "Backup" "15 3 * * *" "~/centcom/scripts/backup.sh >> ~/centcom/backup.log 2>&1"
 ensure_job "Alert watcher" "*/5 * * * *" "python3 ~/centcom/scripts/alert-watch.py >> ~/centcom/alert-watch.log 2>&1"

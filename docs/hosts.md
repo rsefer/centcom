@@ -6,15 +6,9 @@ How the hosts are laid out, and how to provision or replace one.
 
 Use the same repository, a private `.env` per host (generated from 1Password), and `centcom`
 project name on each host. Create a host-specific `compose.yaml` symlink. Keep no
-`docker-compose.yml` beside it, or `docker compose` warns about multiple config files:
-Each host file extends the shared service definitions under `services/`.
-
-| Host | Symlink target | Services |
-| --- | --- | --- |
-| northcom | `docker-compose.northcom.yml` | Caddy, Pi-hole, Pi-hole sync, Beszel agent, status agent |
-| southcom | `docker-compose.southcom.yml` | Standby Caddy, Beszel, Excalidraw, FreshRSS, GoLink, openGym, Doop, Executor, Vaultwarden, OpenNutrition, status agent |
-| eastcom | `docker-compose.eastcom.yml` | Secondary Pi-hole, Beszel agent, status agent |
-| westcom | `docker-compose.westcom.yml` | Beszel agent, status agent, dev, OpenClaw |
+`docker-compose.yml` beside it, or `docker compose` warns about multiple config files.
+Each host file extends the shared service definitions under `services/`. Each host uses its
+`docker-compose.<host>.yml`; the [README diagram](../README.md#layout) shows what each runs.
 
 For example, on northcom run `ln -s docker-compose.northcom.yml compose.yaml`
 from the repository root; use each host's matching target on the other hosts.

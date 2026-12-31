@@ -123,6 +123,14 @@ echo "==> Hardening"
 ./scripts/harden-host.sh
 
 echo "==> Stack"
+# A host with no backups yet may be replacing a dead one. Note when it was set up, so restore-host
+# skips the backups its still empty volumes get before the restore.
+backup_root="$(env_value BACKUP_ROOT)"
+backup_root="${backup_root:-$HOME/centcom-backups}"
+if [ ! -e "$backup_root/.provisioned" ] && ! ls -d "$backup_root"/[0-9]*-[0-9]* > /dev/null 2>&1; then
+  mkdir -p "$backup_root"
+  date +%Y%m%d-%H%M%S > "$backup_root/.provisioned"
+fi
 docker network inspect caddy_net > /dev/null 2>&1 || docker network create caddy_net > /dev/null
 ./scripts/setup-cron.sh
 ./scripts/reload.sh

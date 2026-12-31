@@ -8,7 +8,7 @@ to fill in (marked TODO):
   services.toml                     registry entry, next free published port, backup table
   docker-compose.<host>.yml         the service and its volume
   services/caddy/www/public/images  a placeholder icon to replace
-  docs/applications.md, docs/hosts.md   a stub section and the host's service list
+  docs/applications.md              a stub section
 
 Nothing is written unless every change can be made and the new registry validates.
 Afterwards run `make generate && make test`; the checklist is "Adding an application" in
@@ -122,14 +122,6 @@ def add_to_host_file(text, args, host_file):
     return "\n".join(lines)
 
 
-def add_to_hosts_doc(text, args):
-    """Append the title to the host's row in docs/hosts.md; None when the row is not found."""
-    pattern = re.compile(rf"^(\| {re.escape(args.host)} \|[^|]*\| )(.*?)( \|)$", re.M)
-    if not pattern.search(text):
-        return None
-    return pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}, {args.title}{m.group(3)}", text, count=1)
-
-
 def applications_stub(args, published):
     lines = ["", f"## {args.title}",
              f"- {args.title} runs on {args.host} at `https://{args.name}.${{VPN_DOMAIN}}` "
@@ -168,12 +160,8 @@ def plan(args, root):
         root / "docs" / "applications.md":
             (root / "docs" / "applications.md").read_text().rstrip("\n") + "\n" + applications_stub(args, published),
     }
-    hosts_doc = root / "docs" / "hosts.md"
-    updated = add_to_hosts_doc(hosts_doc.read_text(), args)
-    if updated is not None:
-        changes[hosts_doc] = updated
     services.validate(tomllib.loads(changes[registry_path]))
-    return changes, published, updated is None
+    return changes, published
 
 
 def main(argv):
@@ -199,7 +187,7 @@ def main(argv):
             raise Refusal("NAME must be lowercase letters, digits and hyphens")
         if not 1 <= args.port <= 65535:
             raise Refusal("PORT must be from 1 to 65535")
-        changes, published, hosts_doc_missed = plan(args, root)
+        changes, published = plan(args, root)
     except (Refusal, ValueError, OSError, tomllib.TOMLDecodeError) as error:
         print(f"new-service: {error}", file=sys.stderr)
         return 1
@@ -219,12 +207,11 @@ def main(argv):
     todo = ["Add a health check in services/{0}/compose.yaml, plus any environment it needs; put "
             "secrets in .env.sample.".format(args.name),
             f"Replace the placeholder icon at {icon.relative_to(root)}.",
-            "Fill in the TODOs in docs/applications.md"
-            + (" and add the app to the host table in docs/hosts.md." if hosts_doc_missed else "."),
+            "Fill in the TODOs in docs/applications.md.",
             f"If {args.name} needs more containers (a database, a worker), define each in "
             f"services/{args.name}/compose.yaml and add it to docker-compose.{args.host}.yml the same way "
             "(plus its volumes there). tests/test_host_files.py fails until you do.",
-            "Run `make generate && make test`, then `make deploy`."]
+            "Run `make diagram && make generate && make test`, then `make deploy`."]
     if args.data:
         todo.insert(1, "Set expect_files (and expect_rows for SQLite) under backup in services.toml "
                        "so the restore drill checks the archive, and add excludes for regenerable data.")

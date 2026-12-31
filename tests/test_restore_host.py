@@ -85,6 +85,12 @@ class Choosing(unittest.TestCase):
         self.assertIsNone(host.choose(found, "20250101-000000"))
         self.assertIsNone(host.choose({}, None))
 
+    def test_a_new_hosts_own_backups_are_skipped_while_older_ones_exist(self):
+        found = {"local": ["20261220-031500"], "s3": ["20261210-031500", "20261220-031500"]}
+        older = host.before_provisioning(found, "20261219-180000")
+        self.assertEqual(host.choose(older, None), ("s3", "20261210-031500"))
+        self.assertEqual(host.before_provisioning(found, "20261201-000000"), found)
+
     def test_replica_location_defaults_validates_and_resolves_home(self):
         self.assertIsNone(host.replica_location({}))
         with mock.patch.object(host.socket, "gethostname", return_value="southcom.local"):

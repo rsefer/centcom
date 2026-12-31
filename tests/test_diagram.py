@@ -65,7 +65,7 @@ class DiagramTests(unittest.TestCase):
         text = self.draw()
         for hidden in ("apps-db", "pihole-sync"):
             self.assertNotIn(hidden, text)
-        self.assertEqual(text.count("Beszel agent"), 1)  # a: shown; b: part of the hub's host
+        self.assertEqual(text.count("Beszel agent"), 2)  # named in NAMES: shown beside the hub too
 
     def test_routes_and_dns_sync_follow_placement(self):
         lines = self.draw().splitlines()

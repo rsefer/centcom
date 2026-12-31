@@ -69,7 +69,7 @@ def host_items(config, host, composed):
             title += f" ({'primary' if order == 0 else 'secondary'} DNS)"
         items.append(title)
     rest = [name for name in composed
-            if name != "caddy" and not any(covers(svc, name) for svc in placed.values())]
+            if name != "caddy" and (name in NAMES or not any(covers(svc, name) for svc in placed.values()))]
     rest.sort(key=lambda name: name in LAST)  # stable: Compose order otherwise
     return items + [NAMES.get(name, name) for name in rest]
 

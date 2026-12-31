@@ -277,9 +277,14 @@ def main():
         elif new and args.dry_run:
             log("dry-run: would change " + "; ".join(changes))
         elif new:
+            override = new["preferences"]["overrideLocalDNS"]
+            switched = override != bool(live.get("preferences", {}).get("overrideLocalDNS"))
+            # Recorded first: a lost response to an applied change must not read as a hand change.
+            if switched and not override:
+                state["script_disabled"] = True
             post(new)
-            if new["preferences"]["overrideLocalDNS"] != bool(live.get("preferences", {}).get("overrideLocalDNS")):
-                state["script_disabled"] = not new["preferences"]["overrideLocalDNS"]
+            if switched:
+                state["script_disabled"] = not override
                 state.pop("manual_off_until", None)
             log("changed " + "; ".join(changes))
             messages.append("Tailscale DNS updated: " + "; ".join(changes) + ".")

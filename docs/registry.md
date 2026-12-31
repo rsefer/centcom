@@ -93,8 +93,7 @@ that is already used, and writes nothing unless every change can be made. It cre
   one) and, for an app with data, its `backup` table.
 - the service and its volume in `docker-compose.<host>.yml` (`extends` does not import
   volumes, so each host file declares them).
-- a placeholder icon, a stub in [Applications](applications.md) and the host's row in
-  [Hosts](hosts.md).
+- a placeholder icon and a stub in [Applications](applications.md).
 
 What is left is the part only you can know, each marked `TODO`:
 

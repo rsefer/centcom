@@ -2,7 +2,8 @@
 """Rebuild this host's data from one backup, service by service (run on the host).
 
     restore-host.py --list             show the backups available from each source
-    restore-host.py                    restore the newest backup from any source
+    restore-host.py                    restore the newest backup from any source (on a new host,
+                                       the newest from before it was set up)
     restore-host.py --source s3        local, replica or s3 (default: the newest of any)
     restore-host.py --at 20261218-031500   a specific timestamp instead of the newest
     restore-host.py --only vault,keep  just those services (names from --list)
@@ -152,6 +153,12 @@ def list_sources(env, root, wanted):
     return found, unavailable
 
 
+def before_provisioning(found, provisioned):
+    """`found` without the backups taken since this host was set up, unless that leaves none."""
+    older = {source: [stamp for stamp in stamps if stamp < provisioned] for source, stamps in found.items()}
+    return older if any(older.values()) else found
+
+
 def choose(found, at):
     """(source, timestamp): the newest backup, or `at`; ties go to local, then replica, then s3."""
     best = None
@@ -297,6 +304,14 @@ def main(argv):
             elif source in unavailable:
                 print(f"{source:<8} unavailable: {unavailable[source]}")
         return 0
+    # Written by provision-host.sh, and removed once everything has been restored.
+    marker = root / ".provisioned"
+    provisioned = marker.read_text().strip() if marker.is_file() else ""
+    if provisioned and not args.at:
+        older = before_provisioning(found, provisioned)
+        if older != found:
+            print(f"Skipping backups taken since this host was set up ({provisioned}); --at picks one.")
+            found = older
     chosen = choose(found, args.at)
     if chosen is None:
         for source, why in unavailable.items():
@@ -365,7 +380,10 @@ def main(argv):
             outcomes.append((item["name"], problems))
             if not problems and "manual" in POST.get(item["name"], {}):
                 notes.append(POST[item["name"]]["manual"])
-        return report(outcomes, notes)
+        status = report(outcomes, notes)
+        if status == 0 and not args.only:
+            marker.unlink(missing_ok=True)
+        return status
     finally:
         if scratch:
             shutil.rmtree(scratch, ignore_errors=True)
