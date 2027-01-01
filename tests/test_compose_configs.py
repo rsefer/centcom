@@ -23,6 +23,7 @@ PRIVATE_NETWORKS = {
     "timemachine": {"default"},
     # Its egress is filtered by bridge (scripts/dev-firewall.sh).
     "openclaw": {"claw_net"},
+    "hermes": {"hermes_net"},
     "brain": {"brain_net"},
     "doop": {"caddy_net", "doop_net"},
     "doop-db": {"doop_net"},
@@ -154,6 +155,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "NUTRITION_UPSTREAM": f"{southcom}:18091",
                 "OPENCLAW_UPSTREAM": "100.64.0.4:18094",
                 "OPENCLAW_APPS_UPSTREAM": "100.64.0.4:18095",
+                "HERMES_UPSTREAM": "100.64.0.4:18096",
                 "STATUS_NORTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_SOUTHCOM_UPSTREAM": f"{southcom}:18086",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
@@ -170,6 +172,7 @@ class ComposeConfigTests(unittest.TestCase):
                 "NUTRITION_UPSTREAM": "nutrition:3000",
                 "OPENCLAW_UPSTREAM": "100.64.0.4:18094",
                 "OPENCLAW_APPS_UPSTREAM": "100.64.0.4:18095",
+                "HERMES_UPSTREAM": "100.64.0.4:18096",
                 "STATUS_NORTHCOM_UPSTREAM": f"{northcom}:18086",
                 "STATUS_SOUTHCOM_UPSTREAM": "status-agent:8080",
                 "STATUS_EASTCOM_UPSTREAM": f"{eastcom}:18086",
@@ -226,9 +229,11 @@ class ComposeConfigTests(unittest.TestCase):
 
     def test_westcom_publishes_dev_only_on_its_tailscale_ip(self):
         config = self.config("westcom")
-        self.assertLessEqual({"beszel-agent", "status-agent", "dev", "openclaw"}, set(config["services"]))
+        self.assertLessEqual({"beszel-agent", "status-agent", "dev", "openclaw", "hermes"}, set(config["services"]))
         self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["openclaw"]["ports"]},
                          {("100.64.0.4", "18094"), ("100.64.0.4", "18095")})
+        self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["hermes"]["ports"]},
+                         {("100.64.0.4", "18096")})
         self.assertEqual({(p["host_ip"], p["published"]) for p in config["services"]["dev"]["ports"]},
                          {("100.64.0.4", "18092"), ("100.64.0.4", "18093")})
 

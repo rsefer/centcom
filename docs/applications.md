@@ -121,3 +121,30 @@ Widgets and MCP Apps load from `https://openclaw-apps.<VPN domain>`, which proxi
 Its settings, memory, sessions and logins are in the `openclaw_home` volume. To restore it: `docker compose stop openclaw`, `./scripts/restore.sh openclaw_home.tar.gz`, then `docker compose up -d`. The container is limited to 3 GB (`OPENCLAW_MEM_LIMIT`). Startup can take a minute or more, so `scripts/reload.sh` waits up to 180 seconds for it to report healthy before the post-deploy checks.
 
 The image (`services/openclaw/Dockerfile`) pins OpenClaw and Claude Code. Update them there, not from the app. It is backed up, logins included: set `BACKUP_AGE_RECIPIENT` for westcom so the off-site copy is [encrypted](backups.md#encrypting-off-site-copies).
+
+## Hermes
+
+[Hermes Agent](https://hermes-agent.nousresearch.com/docs) is on trial beside OpenClaw, on westcom at `https://hermes.<VPN domain>`. It has the same limits: the public internet and, on the tailnet, only the proxy hosts on port 443.
+
+1. `make policy-apply`. Reinstall the firewall on westcom (sudo): `ssh -t westcom 'cd ~/centcom && sh scripts/dev-firewall.sh install'`. Then `make deploy`.
+2. Sign Claude in once: `docker exec -it hermes claude auth login`.
+3. Choose the model: `docker exec -it hermes hermes model`, then **Claude Code (subscription)**.
+4. Get the password: `docker exec hermes cat /opt/data/webapp-password`. Open the address and sign in as `admin`.
+
+The Claude subscription plugin is experimental and installs on first start, as do Hermes' default plugins.
+
+To preview what OpenClaw would hand over, run this on westcom. Hermes cannot read OpenClaw's files, so the first command copies them into its volume.
+
+```sh
+docker run --rm -v centcom_openclaw_home:/from:ro -v centcom_hermes_data:/to alpine:3 \
+  sh -c 'cp -R /from/.openclaw /to/openclaw-import && chown -R 10000:10000 /to/openclaw-import'
+docker exec hermes hermes plugins install agent-importers
+docker exec hermes hermes plugins enable agent-importers
+docker exec hermes hermes import-agent openclaw --source /opt/data/openclaw-import --dry-run --yes
+```
+
+To import, run `docker exec -it hermes hermes import-agent openclaw --source /opt/data/openclaw-import`. Chat history, automations and OpenClaw's plugins do not come across. The copy holds OpenClaw's logins, so delete it afterwards: `docker exec hermes rm -rf /opt/data/openclaw-import`.
+
+Everything is in the `hermes_data` volume. To restore it: `docker compose stop hermes`, `./scripts/restore.sh hermes_data.tar.gz`, then `docker compose up -d`. The container is limited to 3 GB (`HERMES_MEM_LIMIT`). Update the pins in `services/hermes/Dockerfile`, not from the app.
+
+To end the trial, remove `services/hermes`, its entries in `services.toml`, `docker-compose.westcom.yml`, `scripts/` and `tailscale/policy.hujson`, then the `centcom_hermes_data` volume.

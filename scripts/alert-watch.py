@@ -23,7 +23,7 @@ Every host checks itself:
 * SSH server down: each services.toml [ssh] entry on the host (dev) must send an
   SSH banner; the tailnet policy keeps other hosts off that port.
 * failing containers: restarting, unhealthy or never becoming healthy.
-* agent egress firewall: on a host that runs dev or OpenClaw, `dev-firewall.sh
+* agent egress firewall: on a host that runs dev, OpenClaw or Hermes, `dev-firewall.sh
   check` passes (its unit is active and matches the current rules).
 * restore drill overdue: $BACKUP_ROOT/.last-drill (written by scripts/restore-drill.py,
   monthly from cron) records no passing drill in the last 45 days. A failing
@@ -315,7 +315,8 @@ def check_firewall():
 
 def firewall_rows(config, host, check=check_firewall):
     """A row on a host that runs agent containers, whose egress must stay filtered."""
-    placed = config.get("services", {}).get("openclaw", {}).get("placement", [])
+    placed = [p for name in ("openclaw", "hermes")
+              for p in config.get("services", {}).get(name, {}).get("placement", [])]
     if not (any(p["host"] == host for p in placed)
             or any(e["name"] == "dev" for e in config.get("ssh", {}).get(host, []))):
         return []

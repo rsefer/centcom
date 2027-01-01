@@ -106,12 +106,12 @@ class CheckImagesTests(unittest.TestCase):
                                   "(pinned by digest: edit it)"])
 
     def test_versions_pinned_in_dockerfiles_are_checked(self):
-        line = "image|centcom-openclaw:local||\nimage|centcom/caddy-route53:local||\n"
+        line = "image|centcom-openclaw:local||\nimage|centcom-hermes:local||\nimage|centcom/caddy-route53:local||\n"
         releases = {repo: [{"tag_name": "v9999.1.1"}] for _, _, _, _, repo, _ in images.PINS}
         _, behind, unchecked = images.analyze({"a": images.parse(line)}, releases)
         self.assertEqual(unchecked, [])
         self.assertEqual([line.split(":")[0] for line in behind],
-                         ["openclaw", "claude-code (OpenClaw)", "caddy-dns/route53"])
+                         ["openclaw", "claude-code (OpenClaw)", "hermes", "claude-code (Hermes)", "caddy-dns/route53"])
         self.assertTrue(all("upstream has 9999.1.1" in line for line in behind))
 
     def test_every_pinned_image_in_use_is_tracked_or_floating(self):

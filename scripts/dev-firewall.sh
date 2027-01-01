@@ -1,9 +1,9 @@
 #!/bin/sh
 # Egress rules for the containers that run agents: dev (services/dev), brain
-# (services/brain) and OpenClaw (services/openclaw). Each may reach the public internet and nothing else: not the tailnet
+# (services/brain), OpenClaw (services/openclaw) and Hermes (services/hermes). Each may reach the public internet and nothing else: not the tailnet
 # (which includes the other hosts' apps, Vaultwarden and the Pi-holes), not the LAN, not
-# other containers, and not services on the host itself. OpenClaw has one exception: the
-# proxy hosts on port 443, since its MCP servers are behind them.
+# other containers, and not services on the host itself. OpenClaw and Hermes have one exception:
+# the proxy hosts on port 443, since their MCP servers are behind them.
 #
 # The rules live in the mangle table, which every packet passes before the filter table. Tailscale
 # and Docker both put ACCEPT rules at the top of filter FORWARD (Tailscale's lets anything out to
@@ -25,7 +25,7 @@
 # `make reload` runs `check` before it starts the stack on a host that runs either, and
 # stops if it fails, so a deploy never starts them without these rules. Deploys run without
 # a terminal and cannot use sudo, which is why installing is a separate manual step. The
-# rules match the dev0, brain0 and claw0 bridges and are harmless while a bridge does not exist.
+# rules match the dev0, brain0, claw0 and hermes0 bridges and are harmless while a bridge does not exist.
 #
 # Docker only creates IPv4 here: these networks have no IPv6, so there is nothing to filter.
 
@@ -43,6 +43,10 @@ BRAIN_INPUT_CHAIN=CENTCOM-BRAIN-IN
 CLAW_BRIDGE=claw0
 CLAW_FORWARD_CHAIN=CENTCOM-CLAW-OUT
 CLAW_INPUT_CHAIN=CENTCOM-CLAW-IN
+# Likewise hermes_net in services/hermes.
+HERMES_BRIDGE=hermes0
+HERMES_FORWARD_CHAIN=CENTCOM-HERMES-OUT
+HERMES_INPUT_CHAIN=CENTCOM-HERMES-IN
 UNIT=centcom-dev-firewall
 
 # Everything these containers must not reach: Tailscale (CGNAT), loopback-adjacent link-local, and all
@@ -53,7 +57,7 @@ SCRIPT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/$(basename -- "$0")"
 ROOT="$(dirname -- "$(dirname -- "$SCRIPT")")"
 
 # The Tailscale IPs of the hosts running Caddy (services.toml [proxy]), from .env. Empty
-# when unknown, which leaves OpenClaw without the exception rather than with a wider one.
+# when unknown, which leaves OpenClaw and Hermes without the exception rather than with a wider one.
 proxy_ips() {
 	for role in primary standby; do
 		host="$(sed -n "s/^$role = \"\([a-z]*\)\".*/\1/p" "$ROOT/services.toml" 2>/dev/null | head -n 1)"
@@ -83,22 +87,24 @@ fresh_chain() {
 	ipt -I "$parent" 1 -i "$bridge" -j "$chain"
 }
 
-apply_claw() {
-	fresh_chain "$CLAW_FORWARD_CHAIN" FORWARD "$CLAW_BRIDGE"
-	ipt -A "$CLAW_FORWARD_CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+# The same, plus the proxy hosts on port 443.
+# apply_proxied NAME FORWARD_CHAIN INPUT_CHAIN BRIDGE
+apply_proxied() {
+	fresh_chain "$2" FORWARD "$4"
+	ipt -A "$2" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
 	for ip in $PROXY_IPS; do
-		ipt -A "$CLAW_FORWARD_CHAIN" -p tcp -d "$ip" --dport 443 -j RETURN
+		ipt -A "$2" -p tcp -d "$ip" --dport 443 -j RETURN
 	done
 	for range in $BLOCKED; do
-		ipt -A "$CLAW_FORWARD_CHAIN" -d "$range" -j DROP
+		ipt -A "$2" -d "$range" -j DROP
 	done
-	ipt -A "$CLAW_FORWARD_CHAIN" -j RETURN
+	ipt -A "$2" -j RETURN
 
-	fresh_chain "$CLAW_INPUT_CHAIN" INPUT "$CLAW_BRIDGE"
-	ipt -A "$CLAW_INPUT_CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-	ipt -A "$CLAW_INPUT_CHAIN" -j DROP
-	[ -n "$PROXY_IPS" ] || echo "Warning: no proxy IPs in .env, so OpenClaw cannot reach the proxies" >&2
-	echo "OpenClaw egress rules applied for $CLAW_BRIDGE"
+	fresh_chain "$3" INPUT "$4"
+	ipt -A "$3" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+	ipt -A "$3" -j DROP
+	[ -n "$PROXY_IPS" ] || echo "Warning: no proxy IPs in .env, so $1 cannot reach the proxies" >&2
+	echo "$1 egress rules applied for $4"
 }
 
 # The public internet and nothing else: not the tailnet, the LAN, other containers or the host.
@@ -141,7 +147,8 @@ apply() {
 
 	apply_isolated dev "$FORWARD_CHAIN" "$INPUT_CHAIN" "$DEV_BRIDGE"
 	apply_isolated brain "$BRAIN_FORWARD_CHAIN" "$BRAIN_INPUT_CHAIN" "$BRAIN_BRIDGE"
-	apply_claw
+	apply_proxied OpenClaw "$CLAW_FORWARD_CHAIN" "$CLAW_INPUT_CHAIN" "$CLAW_BRIDGE"
+	apply_proxied Hermes "$HERMES_FORWARD_CHAIN" "$HERMES_INPUT_CHAIN" "$HERMES_BRIDGE"
 	remove_filter_rules
 }
 
@@ -149,7 +156,8 @@ remove() {
 	remove_filter_rules
 	for rule in "$FORWARD_CHAIN FORWARD $DEV_BRIDGE" "$INPUT_CHAIN INPUT $DEV_BRIDGE" \
 		"$CLAW_FORWARD_CHAIN FORWARD $CLAW_BRIDGE" "$CLAW_INPUT_CHAIN INPUT $CLAW_BRIDGE" \
-		"$BRAIN_FORWARD_CHAIN FORWARD $BRAIN_BRIDGE" "$BRAIN_INPUT_CHAIN INPUT $BRAIN_BRIDGE"; do
+		"$BRAIN_FORWARD_CHAIN FORWARD $BRAIN_BRIDGE" "$BRAIN_INPUT_CHAIN INPUT $BRAIN_BRIDGE" \
+		"$HERMES_FORWARD_CHAIN FORWARD $HERMES_BRIDGE" "$HERMES_INPUT_CHAIN INPUT $HERMES_BRIDGE"; do
 		# shellcheck disable=SC2086
 		set -- $rule
 		while ipt -D "$2" -i "$3" -j "$1" 2>/dev/null; do :; done
@@ -210,6 +218,8 @@ case "${1:-}" in
 		ipt -S "$INPUT_CHAIN"
 		ipt -S "$CLAW_FORWARD_CHAIN"
 		ipt -S "$CLAW_INPUT_CHAIN"
+		ipt -S "$HERMES_FORWARD_CHAIN"
+		ipt -S "$HERMES_INPUT_CHAIN"
 		ipt -S "$BRAIN_FORWARD_CHAIN"
 		ipt -S "$BRAIN_INPUT_CHAIN"
 		;;

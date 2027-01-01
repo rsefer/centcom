@@ -27,7 +27,7 @@ cut off from everything else here:
 
 The firewall is a systemd unit that applies the rules at boot, before Docker starts, in the `mangle`
 table, where no accept rule from Tailscale or Docker can override them. The same script
-filters [OpenClaw](applications.md#openclaw), which may also reach the proxy hosts on port 443.
+filters [OpenClaw](applications.md#openclaw), which may also reach the proxy hosts on port 443, as may [Hermes](applications.md#hermes).
 You install it once by hand (it needs sudo, which a deploy does not have). `make reload`
 then checks it before it starts the stack and stops if it is missing or was installed from
 older rules, so a deploy never starts `dev` unfiltered. `tests/test_dev_service.py` fails if any of this is weakened.

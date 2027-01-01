@@ -99,14 +99,16 @@ class DevIsolationTests(unittest.TestCase):
                 with self.subTest(file=path.name):
                     self.assertIn(f"com.docker.network.bridge.name: {bridge}", text)
 
-    def test_openclaw_is_filtered_and_may_reach_only_the_proxies_privately(self):
-        bridge = re.search(r"(?m)^CLAW_BRIDGE=(\S+)$", FIREWALL).group(1)
-        for path in [ROOT / "services/openclaw/compose.yaml", ROOT / "docker-compose.westcom.yml"]:
-            self.assertIn(f"com.docker.network.bridge.name: {bridge}", path.read_text(), path.name)
+    def test_assistants_are_filtered_and_may_reach_only_the_proxies_privately(self):
+        for prefix, service in (("CLAW", "openclaw"), ("HERMES", "hermes")):
+            bridge = re.search(rf"(?m)^{prefix}_BRIDGE=(\S+)$", FIREWALL).group(1)
+            for path in [ROOT / f"services/{service}/compose.yaml", ROOT / "docker-compose.westcom.yml"]:
+                self.assertIn(f"com.docker.network.bridge.name: {bridge}", path.read_text(), path.name)
+            self.assertIn(f'"${prefix}_FORWARD_CHAIN" "${prefix}_INPUT_CHAIN" "${prefix}_BRIDGE"', FIREWALL)
         allow = FIREWALL.index('-p tcp -d "$ip" --dport 443 -j RETURN')
-        self.assertLess(allow, FIREWALL.index('-A "$CLAW_FORWARD_CHAIN" -d "$range" -j DROP'))
-        self.assertIn('-A "$CLAW_INPUT_CHAIN" -j DROP', FIREWALL)
-        self.assertIn("'dev|brain|openclaw'", RELOAD)
+        self.assertLess(allow, FIREWALL.index('-A "$2" -d "$range" -j DROP', FIREWALL.index("apply_proxied() {")))
+        self.assertIn('-A "$3" -j DROP', FIREWALL)
+        self.assertIn("'dev|brain|openclaw|hermes'", RELOAD)
 
     def test_the_firewall_blocks_the_tailnet_the_lan_and_the_host(self):
         blocked = re.search(r'(?m)^BLOCKED="([^"]+)"$', FIREWALL).group(1).split()

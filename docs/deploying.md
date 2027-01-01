@@ -62,9 +62,9 @@ as a rebuilt `postgres:17-alpine` or anything on `latest`; `make deploy` pulls
 those, except golink, which is pinned by digest (edit it to update). For the pinned
 images in `UPSTREAM` in `scripts/check-images.py` it also compares the pinned version
 with the newest upstream GitHub release, which you then bump with `make bump`
-(below). It does the same for the versions pinned in Dockerfiles (`PINS`: OpenClaw,
+(below). It does the same for the versions pinned in Dockerfiles (`PINS`: OpenClaw, Hermes,
 its Claude Code and Caddy's Route 53 plugin), which you edit by hand. Locally built
-images (Caddy, Doop, OpenClaw) have no registry digest, so only the release checks
+images (Caddy, Doop, OpenClaw, Hermes) have no registry digest, so only the release checks
 apply to them. Add an entry to `UPSTREAM` when you pin a new application. An unreachable registry or GitHub is listed as "could not check", and
 `GITHUB_TOKEN` raises GitHub's 60 requests an hour limit. The command exits 1 when
 something is behind. `make check-images HOST=northcom.local` checks one SSH host.

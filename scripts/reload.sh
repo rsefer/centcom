@@ -46,12 +46,12 @@ export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 # Generate Caddy routes/upstreams and dashboard data before building or starting services.
 python3 scripts/services.py generate
-# dev, brain and OpenClaw run agent-driven code, so their egress is filtered. The rules are
+# dev, brain, OpenClaw and Hermes run agent-driven code, so their egress is filtered. The rules are
 # installed once by hand (they need sudo, which a deploy does not have); this stops the
 # reload before anything starts if they are missing or out of date, rather than leaving
 # any of them unfiltered.
 services="$(docker compose config --services)"
-if printf '%s\n' "$services" | grep -Exq 'dev|brain|openclaw'; then
+if printf '%s\n' "$services" | grep -Exq 'dev|brain|openclaw|hermes'; then
 	sh scripts/dev-firewall.sh check
 fi
 if printf '%s\n' "$services" | grep -Exq 'dev|brain'; then
@@ -114,10 +114,10 @@ if printf '%s\n' "$services" | grep -Fxq rss; then
 fi
 # Executor initializes its embedded database on start, and OpenClaw answers 502 through
 # Caddy until its gateway is up. Both health checks allow 120s, so give them longer.
-for service in caddy rss pihole executor openclaw beszel; do
+for service in caddy rss pihole executor openclaw hermes beszel; do
 	if printf '%s\n' "$services" | grep -Fxq "$service"; then
 		case "$service" in
-			executor | openclaw) wait_for_service "$service" 180 ;;
+			executor | openclaw | hermes) wait_for_service "$service" 180 ;;
 			*) wait_for_service "$service" 90 ;;
 		esac
 	fi

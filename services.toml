@@ -290,3 +290,21 @@ services = ["openclaw"]
 name = "openclaw_home"
 exclude = ["./.cache", "./.npm", "./.openclaw/tmp", "./.openclaw/logs"]
 expect_files = [".openclaw/openclaw.json"]
+
+# On trial beside OpenClaw.
+[services.hermes]
+title = "Hermes"
+icon = "images/hermes.svg"
+dashboard = "tools"
+container = "hermes:9120"
+placement = [{ host = "westcom", port = 18096 }]
+checks = ["deploy", "failover"]
+
+# hermes_data holds the settings, memory, sessions, plugins, logins and the Claude login.
+# Stopped while archived so its SQLite databases are one consistent copy.
+[services.hermes.backup]
+services = ["hermes"]
+[[services.hermes.backup.volumes]]
+name = "hermes_data"
+exclude = ["./cache", "./.cache", "./.npm", "./logs", "./audio_cache", "./image_cache"]
+expect_files = ["config.yaml"]

@@ -108,7 +108,7 @@ them, nothing is sent and nothing fails.
 | Vaultwarden backup overdue | `alert-watch.py`, on the Vaultwarden host | Once `VAULTWARDEN_AGE_RECIPIENT` is set, the last encrypted backup is over 48 hours old; a failed run also emails from the script |
 | Off-site backup missing | `alert-watch.py`, on each host with `BACKUP_S3_BUCKET` | The newest backup directory listed in the bucket is over 48 hours old, or the bucket cannot be listed for 15 minutes. The listing runs at most every 6 hours |
 | SSH server down (`dev`) | `alert-watch.py`, on the host that runs it | No SSH banner for 15 minutes; see [Status](dev.md#status) |
-| Agent egress firewall not active | `alert-watch.py`, on the hosts running `dev` or OpenClaw | `dev-firewall.sh check` fails for 15 minutes: the unit is stopped or was installed from older rules |
+| Agent egress firewall not active | `alert-watch.py`, on the hosts running `dev`, OpenClaw or Hermes | `dev-firewall.sh check` fails for 15 minutes: the unit is stopped or was installed from older rules |
 | Container failing | `alert-watch.py`, on each host | A container is restarting over and over, unhealthy or never becomes healthy for 15 minutes; repeats after 6 hours |
 | Self-heal gave up | `alert-watch.py`, on each host | The newest self-heal event is "reboot suppressed" (the dashboard's "Needs attention") |
 | Standby proxy failing | `alert-watch.py`, on the probe host | `check-proxy.sh` against the standby proxy's Tailscale IP fails for 15 minutes, so failover to it would not work |
@@ -259,7 +259,7 @@ change DNS. To test an actual outage, arrange a maintenance window separately.
 | northcom | Primary Caddy and Pi-hole are unavailable. Eastcom can answer DNS if clients are configured to use it; switch DNS manually to use southcom's proxy. Vaultwarden remains available on southcom. | Follow Manual proxy failover; connect to northcom by IP and inspect Docker, Tailscale, Caddy and `boot-recover.log`. |
 | southcom | Vaultwarden, Beszel hub, FreshRSS, Excalidraw, GoLink, openGym, openNutrition, Karakeep, Doop and Executor are unavailable; northcom's Caddy and Pi-hole can remain available. | Connect to southcom by IP and inspect its Compose services and `boot-recover.log`. |
 | eastcom | Secondary Pi-hole and its Beszel agent are unavailable; clients using northcom can still resolve DNS. | Connect to eastcom by IP, inspect Pi-hole and verify synchronization after recovery. |
-| westcom | OpenClaw, `dev`, `brain`, the Time Machine share and its Beszel agent are unavailable; DNS and the other applications are unaffected. | Connect to westcom by IP and inspect its Compose services and `boot-recover.log`. |
+| westcom | OpenClaw, Hermes, `dev`, `brain`, the Time Machine share and its Beszel agent are unavailable; DNS and the other applications are unaffected. | Connect to westcom by IP and inspect its Compose services and `boot-recover.log`. |
 | Tailscale | Tailnet IPs and the Caddy service URLs are unreachable from affected devices; local network access may still work. | Check `tailscale status` locally and on the host. Use a known LAN address, router DHCP lease, or a directly attached console; a Tailscale IP alone cannot bypass a Tailscale outage. |
 | DNS | Service names and SSH aliases may fail even when hosts are running. | Query each Pi-hole by IP, use SSH and HTTPS by IP as below, or temporarily use a working resolver on the affected client. Restore the intended DNS configuration afterward. |
 

@@ -1,0 +1,50 @@
+# Hermes Agent (https://hermes-agent.nousresearch.com/docs): a second assistant, on trial
+# beside OpenClaw, reached through Caddy. Its settings, memory, logins and the Claude login
+# all live in hermes_data. The Webapp needs a password, made on first start
+# (docs/applications.md#hermes). It runs agents, so scripts/dev-firewall.sh limits its own
+# network to the public internet and the proxy hosts, where its MCP servers are.
+services:
+  hermes:
+    extends:
+      file: ../common/compose.yaml
+      service: service-defaults
+    networks:
+      - hermes_net
+    build:
+      context: .
+    image: centcom-hermes:local
+    container_name: hermes
+    command: ["hermes-start"]
+    # The image's own user. Without root, its s6 init only needs a writable /run.
+    user: "10000:10000"
+    tmpfs:
+      - /run:exec,uid=10000,gid=10000
+    environment:
+      HERMES_PUBLIC_URL: https://hermes.${VPN_DOMAIN}
+      DISABLE_AUTOUPDATER: "1"
+    volumes:
+      - hermes_data:/opt/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${HERMES_MEM_LIMIT:-3g}
+    pids_limit: 1024
+    # Room for the browser tool's Chromium.
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9120/api/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
+
+volumes:
+  hermes_data:
+
+networks:
+  hermes_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: hermes0

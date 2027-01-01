@@ -40,6 +40,12 @@ services:
     # OpenClaw shows this as its name; without it, the container ID.
     hostname: openclaw-westcom
 
+  hermes:
+    extends:
+      file: services/caddy/generated/westcom.compose.yaml
+      service: hermes
+    hostname: hermes-westcom
+
   # Time Machine share on the external drive (docs/timemachine.md).
   timemachine:
     extends:
@@ -52,6 +58,7 @@ volumes:
   status_data:
   dev_home:
   openclaw_home:
+  hermes_data:
   brain_home:
 
 networks:
@@ -69,3 +76,7 @@ networks:
     driver: bridge
     driver_opts:
       com.docker.network.bridge.name: claw0
+  hermes_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: hermes0

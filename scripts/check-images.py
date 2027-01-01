@@ -12,7 +12,7 @@ digest the tag points at now. Two kinds of lag are reported:
   UPSTREAM below (looked up from GitHub releases): bump the pin
 * a newer release than a version pinned in a Dockerfile (PINS below): edit it
 
-Images built on the host (named centcom/... or centcom-...: Caddy, Doop, OpenClaw)
+Images built on the host (named centcom/... or centcom-...: Caddy, Doop, OpenClaw, Hermes)
 have no registry, so only the release checks apply to them. An unreachable registry or GitHub is reported
 as "could not check", not as a problem. Set GITHUB_TOKEN to raise GitHub's
 60 requests an hour limit. Exits 1 when something is behind.
@@ -71,6 +71,10 @@ PINS = (
     ("openclaw", "centcom-openclaw", "services/openclaw/Dockerfile",
      r"ghcr\.io/openclaw/openclaw:([\d.]+)", "openclaw/openclaw", r"^v(\d[\d.]*)$"),
     ("claude-code (OpenClaw)", "centcom-openclaw", "services/openclaw/Dockerfile",
+     r"claude-code@([\d.]+)", "anthropics/claude-code", r"^v(\d[\d.]*)$"),
+    ("hermes", "centcom-hermes", "services/hermes/Dockerfile",
+     r"nousresearch/hermes-agent:v([\d.]+)", "NousResearch/hermes-agent", r"^v(\d+\.\d+\.\d+)$"),
+    ("claude-code (Hermes)", "centcom-hermes", "services/hermes/Dockerfile",
      r"claude-code@([\d.]+)", "anthropics/claude-code", r"^v(\d[\d.]*)$"),
     ("caddy-dns/route53", "centcom/caddy-route53", "services/caddy/Dockerfile",
      r"caddy-dns/route53@v([\d.]+)", "caddy-dns/route53", r"^v(\d[\d.]*)$"),

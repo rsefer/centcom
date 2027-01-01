@@ -22,6 +22,7 @@
 //   18093        dev: T3 Code server (westcom), admins only, not Pi to Pi
 //   18094        westcom OpenClaw, read directly by the Caddys
 //   18095        westcom OpenClaw widgets, read directly by the Caddys
+//   18096        westcom Hermes, read directly by the Caddys
 //   tag:dev 443  dev's own Rex node (the Rex apps), admins only. It is granted nothing as a source.
 //   445          Time Machine file sharing (westcom), admins only
 //   45876        Beszel agent (hub -> northcom, eastcom, westcom)
@@ -62,7 +63,7 @@
 		{
 			"src": ["autogroup:admin"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:22", "tcp:445", "tcp:18081-18087", "tcp:18090", "tcp:18092", "tcp:18093", "tcp:18094", "tcp:18095"],
+			"ip":  ["tcp:22", "tcp:445", "tcp:18081-18087", "tcp:18090", "tcp:18092", "tcp:18093", "tcp:18094", "tcp:18095", "tcp:18096"],
 		},
 		// Admin only: the Rex app and CLI reaching dev's Rex node. tag:dev is never a source
 		// below, so a node key stolen from inside the container reaches nothing but DNS and
@@ -76,7 +77,7 @@
 		{
 			"src": ["tag:centcom"],
 			"dst": ["tag:centcom"],
-			"ip":  ["tcp:18081-18091", "tcp:18094", "tcp:18095", "tcp:45876"],
+			"ip":  ["tcp:18081-18091", "tcp:18094", "tcp:18095", "tcp:18096", "tcp:45876"],
 		},
 		// Caddy -> tailnet HTTPS machines it proxies.
 		{
