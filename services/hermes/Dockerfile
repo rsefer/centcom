@@ -1,6 +1,7 @@
 # The official Hermes image plus Claude Code, which Hermes' Claude subscription plugin drives
 # to use a Claude subscription login. Both are pinned; change them here to upgrade.
-FROM nousresearch/hermes-agent:v1.1.3
+# The -desktop tag adds the packages for Hermes' screen, which cannot be installed later.
+FROM nousresearch/hermes-agent:v1.1.3-desktop
 
 USER root
 RUN npm install -g --prefix /usr/local --allow-scripts=@anthropic-ai/claude-code "@anthropic-ai/claude-code@2.1.358" \

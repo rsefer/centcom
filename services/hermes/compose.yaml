@@ -19,6 +19,8 @@ services:
     user: "10000:10000"
     tmpfs:
       - /run:exec,uid=10000,gid=10000
+      # The screen's lock files. The image creates this as root, which only a root start hands over.
+      - /tmp/hermes-runtime:uid=10000,gid=10000,mode=0700
     environment:
       HERMES_PUBLIC_URL: https://hermes.${VPN_DOMAIN}
       DISABLE_AUTOUPDATER: "1"
@@ -28,7 +30,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: ${HERMES_MEM_LIMIT:-3g}
+    mem_limit: ${HERMES_MEM_LIMIT:-5g}
     pids_limit: 1024
     # Room for the browser tool's Chromium.
     shm_size: 1g

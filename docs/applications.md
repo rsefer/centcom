@@ -145,6 +145,6 @@ docker exec hermes hermes import-agent openclaw --source /opt/data/openclaw-impo
 
 To import, run `docker exec -it hermes hermes import-agent openclaw --source /opt/data/openclaw-import`. Chat history, automations and OpenClaw's plugins do not come across. The copy holds OpenClaw's logins, so delete it afterwards: `docker exec hermes rm -rf /opt/data/openclaw-import`.
 
-Everything is in the `hermes_data` volume. To restore it: `docker compose stop hermes`, `./scripts/restore.sh hermes_data.tar.gz`, then `docker compose up -d`. The container is limited to 3 GB (`HERMES_MEM_LIMIT`). Update the pins in `services/hermes/Dockerfile`, not from the app.
+Everything is in the `hermes_data` volume. To restore it: `docker compose stop hermes`, `./scripts/restore.sh hermes_data.tar.gz`, then `docker compose up -d`. The container is limited to 5 GB (`HERMES_MEM_LIMIT`); the screen will not start with less than 1.5 GB of it free. Update the pins in `services/hermes/Dockerfile`, not from the app.
 
 To end the trial, remove `services/hermes`, its entries in `services.toml`, `docker-compose.westcom.yml`, `scripts/` and `tailscale/policy.hujson`, then the `centcom_hermes_data` volume.
